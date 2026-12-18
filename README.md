@@ -17,8 +17,8 @@ this port uses neither name in the UI (see `third_party/mi/NOTICE.md`).
 ## Install
 
 1. `make` builds `build/MACRO.psyn`.
-2. With the Tracker's SD card mounted at `/Volumes/TRACKER_P`, run `make install`. It copies
-   the file to `/System/Synths/MACRO.psyn` and byte-compares the copy. The SDK docs give
+2. With the Tracker's SD card mounted at `/Volumes/TRACKER_P`, run `make install`. It does a
+   clean build, copies the file to `/System/Synths/MACRO.psyn` and byte-compares the copy. The SDK docs give
    that folder as the plugin location for Tracker CE.
 3. On the Tracker, select a synth track. According to the SDK docs, **Macro Osc** should
    appear in the synth engine list. This is untested on hardware.
@@ -28,7 +28,9 @@ this port uses neither name in the UI (see `third_party/mi/NOTICE.md`).
 `MACRO.psyn` is built with a fixed instrument type ID of **700** (`TYPE_ID` in the Makefile).
 Saved patches and projects store this ID. With the SDK default of 0, the firmware numbers
 plugins in filename order: adding or removing any `.psyn` that sorts earlier would renumber
-this engine. `MACRO.psyn` would also push Polyend's OXIDE from 100 to 101. **Never change
+this engine. In the loader source of the v1.1.1 SDK, `MACRO.psyn` would also push Polyend's
+OXIDE from 100 to 101. That assumes the shipped firmware matches that source; it has not
+been checked on a device. **Never change
 the ID after you have saved patches.** The same applies to the parameter order (IDs 0-17)
 and the Model menu order: only ever append.
 

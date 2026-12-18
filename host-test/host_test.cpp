@@ -487,6 +487,28 @@ int main()
     CHECK(sl != act11.end(), "slow Speech voice never went idle after its word (12 s)");
     rig.midi(PSYN_MIDI_NOTE_OFF, 57);
     rig.render(1.0f);
+    // No-sleep reference: Gate mode with the key held never sleeps, and word playback
+    // bypasses the LPG, so this is the same word rendered to the end. Nothing audible
+    // may remain after the moment the Ping voice went to sleep.
+    if (sl != act11.end())
+    {
+        const size_t sleptAt = static_cast<size_t>(sl - act11.begin()) * kBlock;
+        rig.set("Amp Mode", 0);
+        rig.L.clear(); rig.R.clear();
+        rig.midi(PSYN_MIDI_NOTE_ON, 57);
+        rig.render(12.0f);
+        float refPeak = 0, tailPeak = 0;
+        for (size_t i = 0; i < rig.L.size(); ++i)
+        {
+            refPeak = std::max(refPeak, std::fabs(rig.L[i]));
+            if (i >= sleptAt) tailPeak = std::max(tailPeak, std::fabs(rig.L[i]));
+        }
+        std::printf("  no-sleep reference: peak %.4f, peak after the sleep point %.6f\n", refPeak, tailPeak);
+        CHECK(refPeak > 0.05f, "no-sleep reference is silent; the comparison proves nothing");
+        CHECK(tailPeak < 1e-3f, "sleep cut off audible speech (reference peak %.4f after the sleep point)", tailPeak);
+        rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+        rig.render(2.0f);
+    }
 
     // T12 ADSR: Sustain level and Attack time shape Gate-mode output ------------------
     std::printf("[T12] Gate-mode ADSR: Sustain level and Attack time\n");
@@ -510,8 +532,10 @@ int main()
     const float sSlow = heldRms(1.0f, 1.0f, &earlySlow);
     std::printf("  held RMS: Sustain 1.0 %.4f, Sustain 0.4 %.4f (ratio %.2f); Attack 1 s: first 50 ms %.4f vs held %.4f\n",
                 sFull, sLow, sLow / sFull, earlySlow, sSlow);
-    // The LPG darkens as it closes, so RMS falls a little faster than the level itself.
-    CHECK(sLow / sFull > 0.2f && sLow / sFull < 0.5f, "Sustain 0.4 gave RMS ratio %.2f (expected about 0.3-0.4)", sLow / sFull);
+    // Regression pin, not a spec: the bounds bracket the measured 0.36 (the LPG darkens as it
+    // closes, so RMS falls faster than the level). It catches a wrong LEVEL curve (a linear
+    // curve gives 0.73) or a stuck stage, not small calibration drift.
+    CHECK(sLow / sFull > 0.2f && sLow / sFull < 0.5f, "Sustain 0.4 gave RMS ratio %.2f (pinned near 0.36)", sLow / sFull);
     CHECK(earlySlow < 0.15f * sSlow, "Attack 1 s: first 50 ms at %.0f%% of held level", 100.f * earlySlow / sSlow);
 
     // T5 randomizer stays in range ---------------------------------------------------

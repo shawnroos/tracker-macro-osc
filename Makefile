@@ -32,13 +32,15 @@ COMMON     := -std=gnu++20 -includecstdint -felide-constructors -Wno-psabi \
               -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics \
               -fcheck-new -fno-builtin -fno-common \
               -ffunction-sections -fdata-sections -ffreestanding \
-              -fsingle-precision-constant -ffast-math -O3 -DNDEBUG -MMD -MP \
+              -fsingle-precision-constant -ffast-math -O3 -DNDEBUG -MP \
               $(ARCH_FLAGS) -DPRODUCT=WAVE -DPRODUCT_WAVE $(PLAITS_DEFS)
 
 # gnu++20, not c++20: newlib only defines M_PI (used throughout Plaits) outside strict ANSI.
 # Plaits headers are -isystem for the engine so their warnings do not bury ours.
-ENGINE_FLAGS := $(COMMON) -Wall -Wextra -isystem $(MI) $(SDK_INCLUDES)
-MI_FLAGS     := $(COMMON) -I$(MI) -w
+# Dependency files: -MD for the engine, because -MMD drops headers found via -isystem, which
+# is every Plaits header the engine inlines. Missing those once shipped a stale binary.
+ENGINE_FLAGS := $(COMMON) -MD -Wall -Wextra -isystem $(MI) $(SDK_INCLUDES)
+MI_FLAGS     := $(COMMON) -MMD -I$(MI) -w
 
 LDFLAGS    := -nostartfiles --specs=nano.specs -T$(SDK)/tools/psyn.ld \
               -Wl,--gc-sections -Wl,--emit-relocs \
@@ -113,8 +115,12 @@ $(BUILD)/host/tuning_probe: $(ROOT)/host-test/tuning_probe.cpp $(MI_SRCS) $(MI_H
 probe: $(BUILD)/host/tuning_probe
 	$(BUILD)/host/tuning_probe
 
-install: $(BUILD)/MACRO.psyn
+# Install always ships a clean build: make 3.81 compares timestamps to the second, so an
+# edit landing in the same second as a build can be missed by an incremental build.
+install:
 	@test -d "$(SD)/System/Synths" || { echo "No $(SD)/System/Synths - is the Tracker SD card mounted?"; exit 1; }
+	$(MAKE) clean
+	$(MAKE) all
 	/bin/cp -X $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn"
 	cmp $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn" && echo "Installed and verified $(SD)/System/Synths/MACRO.psyn"
 
