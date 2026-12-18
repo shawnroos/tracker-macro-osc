@@ -306,6 +306,89 @@ int main()
     }
     CHECK(std::find(g_flatSections.begin(), g_flatSections.end(), "Voice") != g_flatSections.end(),
           "no section named exactly \"Voice\" for the firmware's Voice Sleep switch");
+    // Tooling modes for tools/presets.py (the normal test run ignores them).
+    if (const char* dumpPath = std::getenv("MACRO_DUMP_PARAMS"))
+    {
+        FILE* f = std::fopen(dumpPath, "w");
+        for (auto& [k, v] : g_paramInfo)
+            std::fprintf(f, "%d\t%s\t%g\t%g\t%g\t%d\n", k, v.name.c_str(), v.def, v.min, v.max, v.isEnum ? 1 : 0);
+        std::fclose(f);
+        std::printf("dumped %zu params to %s\n", g_paramInfo.size(), dumpPath);
+        return 0;
+    }
+    if (const char* listPath = std::getenv("MACRO_RENDER"))
+    {
+        // Each line: <wav path>\t<phrase>\t<note>\t<id>=<value>;<id>=<value>;...
+        // phrase: hold (one long note), pluck (four short notes), drum (four hits), chord-hold.
+        PsynVoiceContext rctx{ .tempo = 120.f, .pitchbend_range_semitones = 2.f };
+        FILE* f = std::fopen(listPath, "r");
+        char line[8192];
+        while (f && std::fgets(line, sizeof line, f))
+        {
+            std::string l(line);
+            if (!l.empty() && l.back() == '\n') l.pop_back();
+            if (l.empty()) continue;
+            const size_t t1 = l.find('\t'), t2 = l.find('\t', t1 + 1), t3 = l.find('\t', t2 + 1);
+            const std::string wav = l.substr(0, t1), phrase = l.substr(t1 + 1, t2 - t1 - 1);
+            const int note = std::atoi(l.substr(t2 + 1, t3 - t2 - 1).c_str());
+            std::map<int, float> values;
+            for (auto& [k, v] : g_paramInfo) values[k] = v.def;
+            std::string rest = l.substr(t3 + 1);
+            size_t pos = 0;
+            while (pos < rest.size())
+            {
+                size_t semi = rest.find(';', pos);
+                if (semi == std::string::npos) semi = rest.size();
+                const std::string kv = rest.substr(pos, semi - pos);
+                const size_t eq = kv.find('=');
+                if (eq != std::string::npos) values[std::atoi(kv.substr(0, eq).c_str())] = std::strtof(kv.substr(eq + 1).c_str(), nullptr);
+                pos = semi + 1;
+            }
+            void* v = api->create_voice(2);
+            api->voice_set_patch(v, &dummyPatch);
+            for (auto& [k, val] : values) api->voice_on_param_change(v, k, true, val);
+            std::vector<float> L, R;
+            float bl[kBlock], br[kBlock];
+            auto run = [&](float sec) {
+                const int blocks = static_cast<int>(sec * kSampleRate / kBlock);
+                for (int b = 0; b < blocks; ++b) { api->voice_render_audio(v, &rctx, bl, br, nullptr, 0); L.insert(L.end(), bl, bl + kBlock); R.insert(R.end(), br, br + kBlock); }
+            };
+            auto on = [&](int n) { PsynMidiEvent e{}; e.type = PSYN_MIDI_NOTE_ON; e.data1 = (uint8_t)n; e.data2 = 100; api->voice_on_midi_event(v, &rctx, &e); };
+            auto off = [&](int n) { PsynMidiEvent e{}; e.type = PSYN_MIDI_NOTE_OFF; e.data1 = (uint8_t)n; api->voice_on_midi_event(v, &rctx, &e); };
+            if (phrase == "pluck")
+            {
+                const int seq[4] = { 0, 7, 12, 3 };
+                for (int i = 0; i < 4; ++i) { on(note + seq[i]); run(0.25f); off(note + seq[i]); run(0.25f); }
+                run(1.0f);
+            }
+            else if (phrase == "drum")
+            {
+                for (int i = 0; i < 4; ++i) { on(note); run(0.05f); off(note); run(0.45f); }
+                run(1.0f);
+            }
+            else
+            {
+                on(note); run(2.5f); off(note); run(1.5f);
+            }
+            float peak = 0; double sum = 0; bool finite = true; size_t sounding = 0;
+            for (size_t i = 0; i < L.size(); ++i)
+            {
+                finite &= std::isfinite(L[i]) && std::isfinite(R[i]);
+                const float a = std::max(std::fabs(L[i]), std::fabs(R[i]));
+                peak = std::max(peak, a);
+                if (a > 1e-3f) { sum += 0.5 * (double(L[i]) * L[i] + double(R[i]) * R[i]); ++sounding; }
+            }
+            const double rmsSounding = sounding ? std::sqrt(sum / sounding) : 0.0;
+            const bool asleep = !api->voice_is_active(v);
+            api->destroy_voice(v);
+            writeWav(wav, L, R);
+            std::printf("STAT\t%s\t%.5f\t%.5f\t%d\t%d\t%.3f\n", wav.c_str(), peak, rmsSounding, finite ? 1 : 0, asleep ? 1 : 0,
+                        double(sounding) / std::max<size_t>(1, L.size()));
+        }
+        if (f) std::fclose(f);
+        return 0;
+    }
+
     {
         int destA = -1, amtA = -1;
         for (auto& [k, v] : g_paramInfo)

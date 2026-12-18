@@ -132,14 +132,30 @@ parity: $(BUILD)/host/wt_parity
 
 check: host-test probe parity
 
+# Factory presets: encoded by tools/presets.py, checked with the firmware's own patch decoder
+# (Patch.pb.c + nanopb from vendor/tracker-ce), rendered from the decoded values.
+NANOPB := $(CE)/util/3rdparty/nanopb
+$(BUILD)/host/patch_decode: $(ROOT)/tools/patch_decode.c
+	@mkdir -p $(dir $@)
+	clang -std=c11 -O1 -w -I$(NANOPB) -I$(CE)/synth -I$(CE)/synth/source $< $(NANOPB)/pb_decode.c $(NANOPB)/pb_common.c \
+		$(CE)/synth/source/patch/Patch.pb.c $(CE)/synth/source/sequencer/Sequence.pb.c -o $@
+
+presets: $(BUILD)/host/macro_host_test $(BUILD)/host/patch_decode
+	rm -rf $(BUILD)/presets
+	$(PYTHON) $(ROOT)/tools/presets.py
+
 install:
 	@test -d "$(SD)/System/Synths" || { echo "No $(SD)/System/Synths - is the Tracker SD card mounted?"; exit 1; }
 	$(MAKE) clean
 	$(MAKE) all
+	$(MAKE) presets
 	/bin/cp -X $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn"
 	cmp $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn" && echo "Installed and verified $(SD)/System/Synths/MACRO.psyn"
+	mkdir -p "$(SD)/System/Synths/Patches/MACRO"
+	rsync -r --delete --exclude '._*' $(BUILD)/presets/MACRO/ "$(SD)/System/Synths/Patches/MACRO/"
+	diff -r -x '._*' $(BUILD)/presets/MACRO "$(SD)/System/Synths/Patches/MACRO" && echo "Installed and verified $$(find $(BUILD)/presets/MACRO -name '*.patch' | wc -l | tr -d ' ') presets"
 
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all host-test probe parity check install clean
+.PHONY: all host-test probe parity check presets install clean
