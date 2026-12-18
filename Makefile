@@ -197,7 +197,9 @@ install:
 	@test "$$(find "$(SD)/System/Synths/Patches/MACRO" -name '._*' | wc -l | tr -d ' ')" = 0 || { echo "AppleDouble files remain on the card"; exit 1; }
 	diff -r -x '._*' $(BUILD)/presets/MACRO "$(SD)/System/Synths/Patches/MACRO" && echo "Installed and verified $$(find $(BUILD)/presets/MACRO -name '*.patch' | wc -l | tr -d ' ') presets"
 
+# Keeps build/firmware: the patched firmware takes minutes to build and install runs clean.
 clean:
-	rm -rf $(BUILD)
+	@mkdir -p $(BUILD)
+	find $(BUILD) -mindepth 1 -maxdepth 1 ! -name firmware -exec rm -rf {} +
 
 .PHONY: all host-test probe parity check mutate presets firmware install clean
