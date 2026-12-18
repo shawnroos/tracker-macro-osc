@@ -17,3 +17,12 @@ Local changes are listed in `PATCHES.md`.
 > We do not recommend you to keep the original name of the Mutable Instruments module for your derivative works.
 
 So this engine ships as **"Macro Osc"** (code name `MACRO`). The upstream module name is not used in any user-facing text.
+
+# Third-party code: Polyend Tracker CE wavetable envelope shapes
+
+`third_party/polyend/wt_envelopes.h` ports the shape generator, Warp X/Y evaluation and user
+.wav rules from polyend/tracker-ce v1.1.1 `core/source/mtWavetableEnvelopes.cpp`,
+Copyright (c) 2020-2026 Polyend Sp. z o.o. and Polyend Tracker Community Edition Contributors.
+That code is MIT licensed under Part 1 of `third_party/polyend/LICENSE.tracker-ce`, subject to
+the Part 2 conditions in the same file. Part 2 expressly permits reusing individual components
+and selling custom .psyn plugins.

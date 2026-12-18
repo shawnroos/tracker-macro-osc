@@ -39,10 +39,30 @@ and the Model menu order: only ever append.
 | Tile (icon) | Controls |
 |---|---|
 | Osc (oscillator) | Model, Harmonics, Timbre, Morph, Tune, Fine |
-| Mod (mod) | Env > Pitch, Env > Timbre, Env > Morph (Plaits' internal decay envelope, bipolar) |
+| Env 1 (envelope) | Env 1 Attack, Decay, Sustain, Release (drives the amp in LPG Gate mode); Env 2 Attack, Decay, Sustain, Release |
+| LFO 1 (LFO) | LFO 1 and LFO 2: Wave (F 001-F 128, U 001-U 128), Rate (the Tracker's 29 tempo-synced rates, 128 steps to 1/64 step), Warp X, Warp Y, Polarity (Uni/Bi), Retrig (Free/Note) |
+| Mod (mod) | Plaits Env > Pitch/Timbre/Morph (the module's internal decay envelope); then for Env 1, Env 2, LFO 1 and LFO 2: Dest A, Amount A, Dest B, Amount B |
 | Filter (filter) | LPG section: Amp Mode, LPG Decay, LPG Colour |
-| Env 1 (envelope) | Envelope section: Attack, Decay, Sustain, Release (used in LPG Gate mode) |
 | Voice (gear) | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
+
+### Modulation
+
+Every input the hardware module takes as CV is a destination for both envelopes and both LFOs:
+**Pitch** (V/OCT and FM, +/-24 semitones at full amount), **Harmonics**, **Timbre**, **Morph**,
+**Model** (latched at each strike, as on the module), **Level** (opens the low-pass gate; in
+Ping mode, routing Level replaces the strike, as patching LEVEL does on the module) and
+**Trigger** (a rising edge strikes the voice). Each source has two slots (A, B) with bipolar
+amounts. By default Env 1 drives the amp (LPG Gate) and Env 2 goes to Timbre at +30%, the
+brightness or "filter" control on most models. Every parameter can also be a Tracker macro
+target.
+
+The LFO waves are the Tracker's wavetable envelope shapes. Plugins cannot read the firmware's
+copy, so the plugin rebuilds them with Polyend's generator (identical: 5.8 million comparison
+points across every shape and warp, zero difference) and loads your `/System/Envelopes/*.wav`
+files into U 001-U 128 with the firmware's rules, once, when the patch metadata is built. LFO
+rates follow the Tracker tempo (one step = 15 / BPM seconds). Unlike the Tracker's own
+WT LFO, the plugin cannot see the song position, so Retrig = Note restarts on each note and Free
+runs continuously.
 
 The firmware chooses tile icons and labels from words in each section name; plugins cannot
 ship their own icons.

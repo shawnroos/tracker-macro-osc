@@ -28,6 +28,8 @@
 
 #include "plaits/dsp/voice.h"
 
+#include "../third_party/polyend/wt_envelopes.h"
+
 #if !defined(PLAITS_SAMPLE_RATE_IS_EXACT)
 #error "Build with PLAITS_SAMPLE_RATE_IS_EXACT: the Tracker clock is exact, unlike the module's"
 #endif
@@ -61,7 +63,56 @@ enum class MacroParamId : int
     kFine,
     kOutputMode,
     kVolume,
+    // IDs from here on were added with the envelopes and LFOs. Append only: saved
+    // patches store params by index.
+    kEnv2Attack,
+    kEnv2Decay,
+    kEnv2Sustain,
+    kEnv2Release,
+    kLfo1Wave,
+    kLfo1Rate,
+    kLfo1WarpX,
+    kLfo1WarpY,
+    kLfo1Polarity,
+    kLfo1Retrig,
+    kLfo2Wave,
+    kLfo2Rate,
+    kLfo2WarpX,
+    kLfo2WarpY,
+    kLfo2Polarity,
+    kLfo2Retrig,
+    // Mod routing: for each source (Env 1, Env 2, LFO 1, LFO 2), slot A dest/amount,
+    // then slot B dest/amount.
+    kModFirst,
+    kModLast = kModFirst + 15,
 };
+
+constexpr int kLfoParamsPer = 6; // Wave, Rate, Warp X, Warp Y, Polarity, Retrig
+constexpr int kModSources = 4;   // Env 1, Env 2, LFO 1, LFO 2
+constexpr int kModSlots = 2;     // A, B per source
+static constexpr std::array<const char*, kModSources> kModSourceNames = { "Env 1", "Env 2", "LFO 1", "LFO 2" };
+
+// Destinations: every input the hardware module takes as CV.
+enum class ModDest : int
+{
+    kOff = 0,
+    kPitch,     // V/OCT and FM: +/-24 semitones at full amount
+    kHarmonics, // HARMONICS CV
+    kTimbre,    // TIMBRE CV
+    kMorph,     // MORPH CV
+    kModel,     // MODEL CV, latched at each strike like the module
+    kLevel,     // LEVEL CV (opens the low-pass gate)
+    kTrigger,   // TRIGGER input: a rising edge strikes the voice
+    kCount,
+};
+static constexpr std::array<const char*, static_cast<int>(ModDest::kCount)> kModDestNames = {
+    "Off", "Pitch", "Harmonics", "Timbre", "Morph", "Model", "Level", "Trigger",
+};
+constexpr float kPitchModSemitones = 24.0f;
+
+inline constexpr int modDestParam(int src, int slot) { return static_cast<int>(MacroParamId::kModFirst) + src * 4 + slot * 2; }
+inline constexpr int modAmountParam(int src, int slot) { return modDestParam(src, slot) + 1; }
+inline constexpr int lfoParam(int lfo, int which) { return static_cast<int>(MacroParamId::kLfo1Wave) + lfo * kLfoParamsPer + which; }
 
 // Menu order: the 16 classic models first, then the 8 newer ones.
 // Plaits' engine index for menu entry i is (i + 8) % 24.
@@ -109,8 +160,8 @@ constexpr int kTriggerSettleBlocks = 16;
 // A re-trigger during the release fade ramps back to full over 5 ms instead of jumping.
 const float kFadeInPerBlock = kPlaitsBlockSeconds / 0.005f;
 
-static_assert(enumutil::EnumMax<MacroParamId>::value == 17,
-              "EnumMax must see all 18 params (kModel..kVolume)");
+static_assert(enumutil::EnumMax<MacroParamId>::value == 49,
+              "EnumMax must see all 50 params (kModel..kModLast)");
 
 } // namespace macroosc
 
@@ -126,6 +177,12 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         plaitsPatch = {};
         plaitsMods = {};
         plaitsMods.trigger_patched = true;
+        if (!tracker_wt::g_factoryReady)
+        {
+            tracker_wt::initFactory(); // normally already done in createMetadata
+        }
+        modDest[1][0] = ModDest::kTimbre; // Env 2 -> Timbre by default (see kModFirst params)
+        modAmount[1][0] = 0.3f;
     }
 
     bool isActive() override { return active; }
@@ -140,8 +197,11 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         // the old gate, so the next note-on must force a low block to re-arm it.
         forceTriggerLowBlocks = 0;
         active = false;
-        envStage = EnvStage::kIdle;
-        envLevel = 0.0f;
+        env[0].clear();
+        env[1].clear();
+        lfo[0].phase = 0.0f;
+        lfo[1].phase = 0.0f;
+        trigCvHigh = false;
         releaseFade = 1.0f;
         silentBlocks = 0;
         noteAgeBlocks = 0;
@@ -175,11 +235,20 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
             // stopped rendering. Close it so Attack starts from silence.
             plaitsVoice.ResetLPG();
             releaseFade = 1.0f;
-            envLevel = 0.0f;
+            env[0].clear();
+            env[1].clear();
         }
         // Mid-release re-trigger: releaseFade ramps back up in renderPlaitsBlock().
         gate = true;
-        envStage = EnvStage::kAttack;
+        env[0].gateOn();
+        env[1].gateOn();
+        for (auto& l : lfo)
+        {
+            if (l.retrig)
+            {
+                l.phase = 0.0f;
+            }
+        }
         active = true;
         silentBlocks = 0;
         noteAgeBlocks = 0;
@@ -188,15 +257,17 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
     void onNoteOff(const InstrumentVoiceContext& /*ctx*/, note_t /*note*/) final
     {
         gate = false;
-        if (envStage != EnvStage::kIdle)
-        {
-            envStage = EnvStage::kRelease;
-        }
+        env[0].gateOff();
+        env[1].gateOff();
     }
 
-    void renderVoiceAudio(const InstrumentVoiceContext& /*ctx*/,
+    void renderVoiceAudio(const InstrumentVoiceContext& ctx,
                           AudioBufferStereoRef outputBuffer)
     {
+        if (ctx.tempo > 0.0f)
+        {
+            tempoBpm = ctx.tempo; // LFO rates are tempo-synced pattern steps
+        }
         auto left = outputBuffer[0];
         auto right = outputBuffer[1];
         if (!active)
@@ -258,6 +329,177 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         }
     }
 
+    // Stateless handlers (the SDK's ParamHelper requires empty types), one per new param.
+    template<int I>
+    struct Env2Handler
+    {
+        void operator()(MacroOscVoice& v, Patch::optional_paramvalue_t val) const
+        {
+            auto& e = v.env[1];
+            if constexpr (I == 0) e.attack = *val;
+            else if constexpr (I == 1) e.decay = *val;
+            else if constexpr (I == 2) e.sustain = *val;
+            else e.release = *val;
+        }
+    };
+
+    template<int L, int W>
+    struct LfoHandler
+    {
+        void operator()(MacroOscVoice& v, Patch::optional_paramvalue_t val) const
+        {
+            auto& l = v.lfo[L];
+            const int x = static_cast<int>(std::lround(*val));
+            if constexpr (W == 0) l.wave = std::clamp(x, 0, tracker_wt::kCount - 1);
+            else if constexpr (W == 1) l.rate = std::clamp(x, 0, tracker_wt::kRateCount - 1);
+            else if constexpr (W == 2) l.warpX = std::clamp(x, -7, 7);
+            else if constexpr (W == 3) l.warpY = std::clamp(x, -7, 7);
+            else if constexpr (W == 4) l.bipolar = x != 0;
+            else l.retrig = x != 0;
+        }
+    };
+
+    template<int Src, int Slot, bool IsDest>
+    struct ModHandler
+    {
+        void operator()(MacroOscVoice& v, Patch::optional_paramvalue_t val) const
+        {
+            if constexpr (IsDest)
+            {
+                v.modDest[Src][Slot] = static_cast<ModDest>(
+                  std::clamp(static_cast<int>(std::lround(*val)), 0, static_cast<int>(ModDest::kCount) - 1));
+            }
+            else
+            {
+                v.modAmount[Src][Slot] = *val;
+            }
+        }
+    };
+
+    template<int... Is>
+    static void addEnv2Params(sdk::ParamHelper<MacroOscVoice>& helper, std::integer_sequence<int, Is...>)
+    {
+        static constexpr const char* kNames[4] = { "Env 2 Attack", "Env 2 Decay", "Env 2 Sustain", "Env 2 Release" };
+        static constexpr float kDefaults[4] = { 0.005f, 0.4f, 0.3f, 0.3f };
+        auto def = [](int i) {
+            Patch::Metadata::Param d{
+                .displayName = kNames[i],
+                .defaultValue = kDefaults[i],
+                .minValue = static_cast<Patch::paramvalue_short_t>((i == 0 || i == 2) ? 0.0f : 0.01f),
+                .maxValue = static_cast<Patch::paramvalue_short_t>((i == 2) ? 1.0f : 5.0f),
+            };
+            if (i == 2)
+            {
+                d.valueFormatter = sdk::createPercentFormatter();
+            }
+            else
+            {
+                d.editCurve = Patch::Metadata::Param::Curve::kExponential;
+                d.valueFormatter = sdk::createTimeFormatter();
+            }
+            return d;
+        };
+        (helper.addParam(static_cast<int>(MacroParamId::kEnv2Attack) + Is, def(Is), Env2Handler<Is>{}), ...);
+    }
+
+    static Patch::Metadata::Param lfoParamDef(int lfoIdx, int which)
+    {
+        static constexpr const char* kWhat[kLfoParamsPer] = { "Wave", "Rate", "Warp X", "Warp Y", "Polarity", "Retrig" };
+        Patch::Metadata::Param d{
+            .displayName = fmt::format("LFO {} {}", lfoIdx + 1, kWhat[which]),
+            .isEnum = true,
+        };
+        switch (which)
+        {
+            case 0:
+                d.defaultValue = 17;
+                d.minValue = 0;
+                d.maxValue = tracker_wt::kCount - 1;
+                d.valueFormatter = [](const Patch&, Patch::paramvalue_t v) {
+                    const int i = std::clamp(static_cast<int>(std::lround(v)), 0, tracker_wt::kCount - 1);
+                    return i < tracker_wt::kFactoryCount ? fmt::format("F {:03d}", i + 1)
+                                                         : fmt::format("U {:03d}", i - tracker_wt::kFactoryCount + 1);
+                };
+                break;
+            case 1:
+                d.defaultValue = lfoIdx == 0 ? 6 : 10; // 16 steps / 4 steps
+                d.minValue = 0;
+                d.maxValue = tracker_wt::kRateCount - 1;
+                d.valueFormatter = [](const Patch&, Patch::paramvalue_t v) {
+                    return std::string(tracker_wt::kRateLabels[std::clamp(static_cast<int>(std::lround(v)), 0, tracker_wt::kRateCount - 1)]);
+                };
+                break;
+            case 2:
+            case 3:
+                d.defaultValue = 0;
+                d.minValue = -7;
+                d.maxValue = 7;
+                d.valueFormatter = [](const Patch&, Patch::paramvalue_t v) {
+                    const int i = static_cast<int>(std::lround(v));
+                    return i > 0 ? fmt::format("+{:d}", i) : fmt::format("{:d}", i);
+                };
+                break;
+            case 4:
+                d.defaultValue = 1;
+                d.minValue = 0;
+                d.maxValue = 1;
+                d.valueFormatter = [](const Patch&, Patch::paramvalue_t v) { return std::string(std::lround(v) != 0 ? "Bi" : "Uni"); };
+                break;
+            default:
+                d.defaultValue = 0;
+                d.minValue = 0;
+                d.maxValue = 1;
+                d.valueFormatter = [](const Patch&, Patch::paramvalue_t v) { return std::string(std::lround(v) != 0 ? "Note" : "Free"); };
+                break;
+        }
+        return d;
+    }
+
+    template<int... Is>
+    static void addLfoParams(sdk::ParamHelper<MacroOscVoice>& helper, std::integer_sequence<int, Is...>)
+    {
+        (helper.addParam(lfoParam(Is / kLfoParamsPer, Is % kLfoParamsPer),
+                         lfoParamDef(Is / kLfoParamsPer, Is % kLfoParamsPer),
+                         LfoHandler<Is / kLfoParamsPer, Is % kLfoParamsPer>{}),
+         ...);
+    }
+
+    static Patch::Metadata::Param modParamDef(int src, int slot, bool isDest)
+    {
+        const bool env2Default = (src == 1 && slot == 0); // Env 2 -> Timbre, like a filter envelope
+        const char* slotName = slot == 0 ? "A" : "B"; // a char would format as its code (65)
+        if (isDest)
+        {
+            return Patch::Metadata::Param{
+                .displayName = fmt::format("{} Dest {}", kModSourceNames[src], slotName),
+                .defaultValue = env2Default ? static_cast<float>(ModDest::kTimbre) : 0.0f,
+                .minValue = 0,
+                .maxValue = static_cast<int>(ModDest::kCount) - 1,
+                .isEnum = true,
+                .valueFormatter = [](const Patch&, Patch::paramvalue_t v) {
+                    return std::string(kModDestNames[std::clamp(static_cast<int>(std::lround(v)), 0, static_cast<int>(ModDest::kCount) - 1)]);
+                },
+            };
+        }
+        return Patch::Metadata::Param{
+            .displayName = fmt::format("{} Amount {}", kModSourceNames[src], slotName),
+            .defaultValue = env2Default ? 0.3f : 0.0f,
+            .minValue = -1,
+            .maxValue = 1,
+            .valueFormatter = sdk::createPercentFormatter(),
+        };
+    }
+
+    template<int... Is>
+    static void addModParams(sdk::ParamHelper<MacroOscVoice>& helper, std::integer_sequence<int, Is...>)
+    {
+        // Is = src * 4 + slot * 2 + (0 = dest, 1 = amount)
+        (helper.addParam(static_cast<int>(MacroParamId::kModFirst) + Is,
+                         modParamDef(Is / 4, (Is / 2) % 2, (Is % 2) == 0),
+                         ModHandler<Is / 4, (Is / 2) % 2, (Is % 2) == 0>{}),
+         ...);
+    }
+
     static void randomizePatch(Patch& patch, uint32_t seed)
     {
         psyn::Rng rng(seed);
@@ -283,6 +525,14 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
     static void createMetadata(const Patch& /*patch*/, Patch::Metadata& metadata)
     {
         using namespace polysynth::sdk;
+
+        // The loader builds metadata outside the audio interrupt: the place for the one-time
+        // shape generation and the /System/Envelopes scan for user slots U 001 - U 128.
+        if (!tracker_wt::g_factoryReady)
+        {
+            tracker_wt::initFactory();
+        }
+        tracker_wt::scanUserSlots(psyn_bridge::g_host);
 
         metadata.params.resize(enumutil::EnumMax<MacroParamId>::value + 1);
         metadata.params.shrink_to_fit();
@@ -350,7 +600,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
 
         helper.addParam(*MacroParamId::kFmAmount,
                         {
-                          .displayName = "Env > Pitch",
+                          .displayName = "Plaits Env > Pitch",
                           .defaultValue = 0.0f,
                           .minValue = -1,
                           .maxValue = 1,
@@ -361,7 +611,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
 
         helper.addParam(*MacroParamId::kTimbreModAmount,
                         {
-                          .displayName = "Env > Timbre",
+                          .displayName = "Plaits Env > Timbre",
                           .defaultValue = 0.0f,
                           .minValue = -1,
                           .maxValue = 1,
@@ -373,7 +623,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
 
         helper.addParam(*MacroParamId::kMorphModAmount,
                         {
-                          .displayName = "Env > Morph",
+                          .displayName = "Plaits Env > Morph",
                           .defaultValue = 0.0f,
                           .minValue = -1,
                           .maxValue = 1,
@@ -422,7 +672,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
 
         helper.addParam(*MacroParamId::kAttack,
                         {
-                          .displayName = "Attack",
+                          .displayName = "Env 1 Attack",
                           .defaultValue = 0.005f,
                           .minValue = 0.0f,
                           .maxValue = 5.0f,
@@ -430,11 +680,11 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                           .midiCC = *MidiCCs::kAmpEnvAttack,
                           .valueFormatter = createTimeFormatter(),
                         },
-                        [](auto& voice, Patch::optional_paramvalue_t val) { voice.attackSec = *val; });
+                        [](auto& voice, Patch::optional_paramvalue_t val) { voice.env[0].attack = *val; });
 
         helper.addParam(*MacroParamId::kDecay,
                         {
-                          .displayName = "Decay",
+                          .displayName = "Env 1 Decay",
                           .defaultValue = 0.3f,
                           .minValue = 0.01f,
                           .maxValue = 5.0f,
@@ -442,22 +692,22 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                           .midiCC = *MidiCCs::kAmpEnvDecay,
                           .valueFormatter = createTimeFormatter(),
                         },
-                        [](auto& voice, Patch::optional_paramvalue_t val) { voice.decaySec = *val; });
+                        [](auto& voice, Patch::optional_paramvalue_t val) { voice.env[0].decay = *val; });
 
         helper.addParam(*MacroParamId::kSustain,
                         {
-                          .displayName = "Sustain",
+                          .displayName = "Env 1 Sustain",
                           .defaultValue = 0.8f,
                           .minValue = 0.0f,
                           .maxValue = 1.0f,
                           .midiCC = *MidiCCs::kAmpEnvSustain,
                           .valueFormatter = createPercentFormatter(),
                         },
-                        [](auto& voice, Patch::optional_paramvalue_t val) { voice.sustainLevel = *val; });
+                        [](auto& voice, Patch::optional_paramvalue_t val) { voice.env[0].sustain = *val; });
 
         helper.addParam(*MacroParamId::kRelease,
                         {
-                          .displayName = "Release",
+                          .displayName = "Env 1 Release",
                           .defaultValue = 0.3f,
                           .minValue = 0.01f,
                           .maxValue = 5.0f,
@@ -465,7 +715,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                           .midiCC = *MidiCCs::kAmpEnvRelease,
                           .valueFormatter = createTimeFormatter(),
                         },
-                        [](auto& voice, Patch::optional_paramvalue_t val) { voice.releaseSec = *val; });
+                        [](auto& voice, Patch::optional_paramvalue_t val) { voice.env[0].release = *val; });
 
         helper.addParam(*MacroParamId::kTune,
                         {
@@ -516,139 +766,72 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                         },
                         [](auto& voice, Patch::optional_paramvalue_t val) { voice.volume = *val; });
 
+        addEnv2Params(helper, std::make_integer_sequence<int, 4>{});
+        addLfoParams(helper, std::make_integer_sequence<int, 2 * kLfoParamsPer>{});
+        addModParams(helper, std::make_integer_sequence<int, kModSources * kModSlots * 2>{});
+
         using EE = EditorElement;
-        auto p = [](MacroParamId id) { return EE{ .type = EE::Type::kParam, .id = *id }; };
-
-        metadata.layout33 = Patch::Metadata::EditorLayout{
-            .sections = {
-              {
-                .name = "Oscillator",
-                .shortName = "Osc",
-                .subsections = {
-                  {
-                    .elements = {
-                      p(MacroParamId::kModel),
-                      p(MacroParamId::kHarmonics),
-                      p(MacroParamId::kTimbre),
-                      p(MacroParamId::kMorph),
-                      p(MacroParamId::kTune),
-                      p(MacroParamId::kFine),
-                    },
-                  },
-                },
-              },
-              {
-                .name = "Modulation",
-                .shortName = "Mod",
-                .subsections = {
-                  {
-                    .elements = {
-                      p(MacroParamId::kFmAmount),
-                      p(MacroParamId::kTimbreModAmount),
-                      p(MacroParamId::kMorphModAmount),
-                    },
-                  },
-                },
-              },
-              {
-                // "Filter" in the name picks the firmware's filter tile icon.
-                .name = "LPG Filter",
-                .shortName = "LPG",
-                .subsections = {
-                  {
-                    .elements = {
-                      p(MacroParamId::kAmpMode),
-                      p(MacroParamId::kLpgDecay),
-                      p(MacroParamId::kLpgColour),
-                    },
-                  },
-                },
-              },
-              {
-                .name = "Envelope",
-                .shortName = "Env",
-                .subsections = {
-                  {
-                    .name = "Amp",
-                    .elements = {
-                      p(MacroParamId::kAttack),
-                      p(MacroParamId::kDecay),
-                      p(MacroParamId::kSustain),
-                      p(MacroParamId::kRelease),
-                    },
-                  },
-                },
-              },
-              {
-                // Exactly "Voice": the firmware appends its Voice Sleep switch here
-                // (as param 18) and shows the gear tile icon.
-                .name = "Voice",
-                .shortName = "Voice",
-                .subsections = {
-                  {
-                    .elements = {
-                      p(MacroParamId::kOutputMode),
-                      p(MacroParamId::kVolume),
-                    },
-                  },
-                },
-              },
-            },
+        using Section = Patch::Metadata::EditorLayout::EditorSection;
+        using Subsection = Patch::Metadata::EditorLayout::EditorSubsection;
+        auto ids = [](std::initializer_list<int> list) {
+            std::vector<EE> out;
+            for (int id : list) out.push_back(EE{ .type = EE::Type::kParam, .id = id });
+            return out;
         };
-
-        metadata.layoutFlat = Patch::Metadata::EditorLayout{
-            .sections = {
-              {
-                .name = "Oscillator",
-                .shortName = "Osc",
-                .elements = {
-                  p(MacroParamId::kModel),
-                  p(MacroParamId::kHarmonics),
-                  p(MacroParamId::kTimbre),
-                  p(MacroParamId::kMorph),
-                  p(MacroParamId::kTune),
-                  p(MacroParamId::kFine),
-                },
-              },
-              {
-                .name = "Modulation",
-                .shortName = "Mod",
-                .elements = {
-                  p(MacroParamId::kFmAmount),
-                  p(MacroParamId::kTimbreModAmount),
-                  p(MacroParamId::kMorphModAmount),
-                },
-              },
-              {
-                .name = "LPG Filter",
-                .shortName = "LPG",
-                .elements = {
-                  p(MacroParamId::kAmpMode),
-                  p(MacroParamId::kLpgDecay),
-                  p(MacroParamId::kLpgColour),
-                },
-              },
-              {
-                // Tile label comes from the firmware: "Envelope" sections are numbered ("Env 1").
-                .name = "Envelope",
-                .shortName = "Env",
-                .elements = {
-                  p(MacroParamId::kAttack),
-                  p(MacroParamId::kDecay),
-                  p(MacroParamId::kSustain),
-                  p(MacroParamId::kRelease),
-                },
-              },
-              {
-                .name = "Voice",
-                .shortName = "Voice",
-                .elements = {
-                  p(MacroParamId::kOutputMode),
-                  p(MacroParamId::kVolume),
-                },
-              },
-            },
+        auto range = [](int first, int count) {
+            std::vector<EE> out;
+            for (int i = 0; i < count; ++i) out.push_back(EE{ .type = EE::Type::kParam, .id = first + i });
+            return out;
         };
+        auto concat = [](std::vector<std::vector<EE>> parts) {
+            std::vector<EE> out;
+            for (auto& part : parts) out.insert(out.end(), part.begin(), part.end());
+            return out;
+        };
+        using P = MacroParamId;
+        const auto osc = ids({ *P::kModel, *P::kHarmonics, *P::kTimbre, *P::kMorph, *P::kTune, *P::kFine });
+        const auto env1 = ids({ *P::kAttack, *P::kDecay, *P::kSustain, *P::kRelease });
+        const auto env2 = range(*P::kEnv2Attack, 4);
+        const auto lfo1 = range(lfoParam(0, 0), kLfoParamsPer);
+        const auto lfo2 = range(lfoParam(1, 0), kLfoParamsPer);
+        const auto plaitsEnv = ids({ *P::kFmAmount, *P::kTimbreModAmount, *P::kMorphModAmount });
+        std::vector<EE> modBySource[kModSources];
+        for (int src = 0; src < kModSources; ++src) modBySource[src] = range(modDestParam(src, 0), 4);
+        const auto lpg = ids({ *P::kAmpMode, *P::kLpgDecay, *P::kLpgColour });
+        const auto voiceIds = ids({ *P::kOutputMode, *P::kVolume });
+
+        // The Tracker's patch editor shows the flat layout: at most 6 tiles, and at most
+        // 30 params per section (the firmware's list arrays do not bounds-check). Tile icons
+        // and labels come from substrings in the names ("Envelope" -> Env 1, "LFO" -> LFO 1).
+        // "Voice" must be exact: the loader appends its Voice Sleep switch there.
+        metadata.layoutFlat = Patch::Metadata::EditorLayout{ .sections = {
+            Section{ .name = "Oscillator", .shortName = "Osc", .elements = osc },
+            Section{ .name = "Envelope", .shortName = "Env", .elements = concat({ env1, env2 }) },
+            Section{ .name = "LFO", .shortName = "LFO", .elements = concat({ lfo1, lfo2 }) },
+            Section{ .name = "Modulation", .shortName = "Mod",
+                     .elements = concat({ plaitsEnv, modBySource[0], modBySource[1], modBySource[2], modBySource[3] }) },
+            Section{ .name = "LPG Filter", .shortName = "LPG", .elements = lpg },
+            Section{ .name = "Voice", .shortName = "Voice", .elements = voiceIds },
+        } };
+
+        // 3x3 knob pages (other Polyend devices): same sections, one page per source.
+        metadata.layout33 = Patch::Metadata::EditorLayout{ .sections = {
+            Section{ .name = "Oscillator", .shortName = "Osc", .subsections = { Subsection{ .elements = osc } } },
+            Section{ .name = "Envelope", .shortName = "Env",
+                     .subsections = { Subsection{ .name = "Env 1", .elements = env1 },
+                                      Subsection{ .name = "Env 2", .elements = env2 } } },
+            Section{ .name = "LFO", .shortName = "LFO",
+                     .subsections = { Subsection{ .name = "LFO 1", .elements = lfo1 },
+                                      Subsection{ .name = "LFO 2", .elements = lfo2 } } },
+            Section{ .name = "Modulation", .shortName = "Mod",
+                     .subsections = { Subsection{ .name = "Plaits Env", .elements = plaitsEnv },
+                                      Subsection{ .name = "Env 1", .elements = modBySource[0] },
+                                      Subsection{ .name = "Env 2", .elements = modBySource[1] },
+                                      Subsection{ .name = "LFO 1", .elements = modBySource[2] },
+                                      Subsection{ .name = "LFO 2", .elements = modBySource[3] } } },
+            Section{ .name = "LPG Filter", .shortName = "LPG", .subsections = { Subsection{ .elements = lpg } } },
+            Section{ .name = "Voice", .shortName = "Voice", .subsections = { Subsection{ .elements = voiceIds } } },
+        } };
 
         metadata.layout23 = metadata.layoutFlat;
 
@@ -680,7 +863,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                 .bipolar = true,
             };
             macros[5] = Patch::Metadata::Macro{
-                .displayName = "Env > Timbre",
+                .displayName = "Plaits Env > Timbre",
                 .modifiers = { { *MacroParamId::kTimbreModAmount, 1.0f } },
                 .bipolar = true,
             };
@@ -693,74 +876,166 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
     }
 
   private:
-    enum class EnvStage : uint8_t
+    struct Adsr
     {
-        kIdle = 0,
-        kAttack,
-        kDecay,
-        kSustain,
-        kRelease,
-    };
-
-    void advanceEnvelope()
-    {
-        const float dt = kPlaitsBlockSeconds;
-        switch (envStage)
+        enum class Stage : uint8_t
         {
-            case EnvStage::kIdle:
-                envLevel = 0.0f;
-                break;
-            case EnvStage::kAttack:
-                envLevel += (attackSec <= 0.0005f) ? 1.0f : dt / attackSec;
-                if (envLevel >= 1.0f)
-                {
-                    envLevel = 1.0f;
-                    envStage = EnvStage::kDecay;
-                }
-                break;
-            case EnvStage::kDecay:
+            kIdle = 0,
+            kAttack,
+            kDecay,
+            kSustain,
+            kRelease,
+        };
+        Stage stage = Stage::kIdle;
+        float level = 0.0f;
+        float attack = 0.005f;
+        float decay = 0.3f;
+        float sustain = 0.8f;
+        float release = 0.3f;
+
+        void gateOn() { stage = Stage::kAttack; }
+        void gateOff()
+        {
+            if (stage != Stage::kIdle)
             {
-                // Exponential approach to sustain; about 99% settled after decaySec.
-                const float k = 1.0f - std::exp(-4.6f * dt / std::max(decaySec, 0.001f));
-                envLevel += (sustainLevel - envLevel) * k;
-                if (std::fabs(envLevel - sustainLevel) < 1e-4f)
-                {
-                    envLevel = sustainLevel;
-                    envStage = EnvStage::kSustain;
-                }
-                break;
-            }
-            case EnvStage::kSustain:
-                envLevel = sustainLevel;
-                break;
-            case EnvStage::kRelease:
-            {
-                const float k = 1.0f - std::exp(-4.6f * dt / std::max(releaseSec, 0.001f));
-                envLevel -= envLevel * k;
-                if (envLevel < 1e-4f)
-                {
-                    envLevel = 0.0f;
-                    envStage = EnvStage::kIdle;
-                }
-                break;
+                stage = Stage::kRelease;
             }
         }
+        void clear()
+        {
+            stage = Stage::kIdle;
+            level = 0.0f;
+        }
+        // Linear attack; exponential decay and release, about 99% settled after their time.
+        void tick(float dt)
+        {
+            switch (stage)
+            {
+                case Stage::kIdle:
+                    level = 0.0f;
+                    break;
+                case Stage::kAttack:
+                    level += (attack <= 0.0005f) ? 1.0f : dt / attack;
+                    if (level >= 1.0f)
+                    {
+                        level = 1.0f;
+                        stage = Stage::kDecay;
+                    }
+                    break;
+                case Stage::kDecay:
+                    level += (sustain - level) * onePole(dt, decay);
+                    if (std::fabs(level - sustain) < 1e-4f)
+                    {
+                        level = sustain;
+                        stage = Stage::kSustain;
+                    }
+                    break;
+                case Stage::kSustain:
+                    level = sustain;
+                    break;
+                case Stage::kRelease:
+                    level -= level * onePole(dt, release);
+                    if (level < 1e-4f)
+                    {
+                        level = 0.0f;
+                        stage = Stage::kIdle;
+                    }
+                    break;
+            }
+        }
+    };
+
+    struct Lfo
+    {
+        int wave = 17; // F 018: a smooth half-sine bump
+        int rate = 6;  // 16 steps
+        int warpX = 0;
+        int warpY = 0;
+        bool bipolar = true;
+        bool retrig = false;
+        float phase = 0.0f;
+
+        float advance(float dt, float tempoBpm)
+        {
+            const float stepSeconds = 15.0f / std::max(tempoBpm, 1.0f);
+            const float period = tracker_wt::kRateSteps[std::clamp(rate, 0, tracker_wt::kRateCount - 1)] * stepSeconds;
+            phase += dt / std::max(period, 1e-4f);
+            phase -= std::floor(phase);
+            const float y = tracker_wt::eval(phase, wave, warpX, warpY);
+            return bipolar ? 2.0f * y - 1.0f : y;
+        }
+    };
+
+    // ~99% of the way after `seconds`: the per-block coefficient of an exponential approach.
+    static float onePole(float dt, float seconds) { return 1.0f - std::exp(-4.6f * dt / std::max(seconds, 0.001f)); }
+
+    bool routed(ModDest dest) const
+    {
+        for (int src = 0; src < kModSources; ++src)
+        {
+            for (int slot = 0; slot < kModSlots; ++slot)
+            {
+                if (modDest[src][slot] == dest && modAmount[src][slot] != 0.0f)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Plaits compresses LEVEL as 1.3x / (0.3 + x). Invert it so the LPG opens linearly in e.
+    static float levelForLpg(float e)
+    {
+        e = std::clamp(e, 0.0f, 1.0f);
+        return 0.3f * e / (1.3f - e);
     }
 
     void renderPlaitsBlock()
     {
+        const float dt = kPlaitsBlockSeconds;
+        env[0].tick(dt);
+        env[1].tick(dt);
+        const float sources[kModSources] = {
+            env[0].level,
+            env[1].level,
+            lfo[0].advance(dt, tempoBpm),
+            lfo[1].advance(dt, tempoBpm),
+        };
+        float sum[static_cast<int>(ModDest::kCount)] = {};
+        for (int src = 0; src < kModSources; ++src)
+        {
+            for (int slot = 0; slot < kModSlots; ++slot)
+            {
+                sum[static_cast<int>(modDest[src][slot])] += modAmount[src][slot] * sources[src];
+            }
+        }
+        auto cv = [&](ModDest d) { return sum[static_cast<int>(d)]; };
+
         plaitsPatch.engine = plaitsEngine;
-        plaitsPatch.note = currentNote + tuneSemitones + fineCents * 0.01f + pitchBendSemitones;
+        plaitsPatch.note = currentNote + tuneSemitones + fineCents * 0.01f + pitchBendSemitones +
+                           cv(ModDest::kPitch) * kPitchModSemitones;
         plaitsPatch.harmonics = harmonics;
-        plaitsPatch.timbre = timbre;
-        plaitsPatch.morph = morph;
+        plaitsPatch.timbre = timbre + cv(ModDest::kTimbre); // Plaits clamps after its own env
+        plaitsPatch.morph = morph + cv(ModDest::kMorph);
         plaitsPatch.frequency_modulation_amount = fmAmount;
         plaitsPatch.timbre_modulation_amount = timbreModAmount;
         plaitsPatch.morph_modulation_amount = morphModAmount;
         plaitsPatch.decay = lpgDecay;
         plaitsPatch.lpg_colour = lpgColour;
+        plaitsMods.harmonics = cv(ModDest::kHarmonics);
+        plaitsMods.engine = cv(ModDest::kModel);
 
-        triggerHigh = gate && forceTriggerLowBlocks == 0;
+        // TRIGGER input: the key gate, plus any CV routed to Trigger (Schmitt 0.5 / 0.3).
+        const bool trigRouted = routed(ModDest::kTrigger);
+        const float trigCv = cv(ModDest::kTrigger);
+        const bool trigCvNow = trigRouted && (trigCvHigh ? trigCv > 0.3f : trigCv > 0.5f);
+        if (trigCvNow && !trigCvHigh && gate)
+        {
+            forceTriggerLowBlocks = std::max(forceTriggerLowBlocks, 1); // re-arm under a held key
+        }
+        trigCvHigh = trigCvNow;
+        triggerHigh = (gate || trigCvHigh) && forceTriggerLowBlocks == 0;
         if (forceTriggerLowBlocks > 0)
         {
             --forceTriggerLowBlocks;
@@ -768,13 +1043,17 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         plaitsMods.trigger = triggerHigh ? 1.0f : 0.0f;
         plaitsMods.trigger_patched = true;
 
+        // LEVEL input: Env 1 in Gate mode, plus anything routed to Level. In Ping mode,
+        // routing Level patches the input, which (as on the module) replaces the strike.
+        const bool levelRouted = routed(ModDest::kLevel);
         if (ampMode == AmpMode::kGate)
         {
-            advanceEnvelope();
-            // Plaits compresses LEVEL as 1.3x / (0.3 + x). Invert that so the LPG
-            // opening follows the ADSR linearly: x = 0.3e / (1.3 - e).
-            const float e = std::clamp(envLevel, 0.0f, 1.0f);
-            plaitsMods.level = 0.3f * e / (1.3f - e);
+            plaitsMods.level = levelForLpg(env[0].level + cv(ModDest::kLevel));
+            plaitsMods.level_patched = true;
+        }
+        else if (levelRouted)
+        {
+            plaitsMods.level = levelForLpg(cv(ModDest::kLevel));
             plaitsMods.level_patched = true;
         }
         else
@@ -785,12 +1064,11 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
 
         plaitsVoice.Render(plaitsPatch, plaitsMods, frames.data(), plaits::kBlockSize);
 
-        // Release-only fade (Gate mode): 1 while held, then follows Release.
+        // Release-only fade (Gate mode): 1 while held, then follows Env 1 Release.
         const float fadeStart = releaseFade;
         if (ampMode == AmpMode::kGate && !gate)
         {
-            const float k = 1.0f - std::exp(-4.6f * kPlaitsBlockSeconds / std::max(releaseSec, 0.001f));
-            releaseFade -= releaseFade * k;
+            releaseFade -= releaseFade * onePole(dt, env[0].release);
             if (releaseFade < 1e-4f)
             {
                 releaseFade = 0.0f;
@@ -818,6 +1096,10 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         if (ampMode == AmpMode::kGate)
         {
             finished = !gate && releaseFade == 0.0f; // output is exactly zero from here
+        }
+        else if (gate && (trigRouted || levelRouted))
+        {
+            finished = false; // a CV can still strike or open the gate while the key is held
         }
         else if (noteAgeBlocks > kTriggerSettleBlocks)
         {
@@ -854,23 +1136,23 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
     AmpMode ampMode = AmpMode::kGate;
     float lpgDecay = 0.5f;
     float lpgColour = 0.5f;
-    float attackSec = 0.005f;
-    float decaySec = 0.3f;
-    float sustainLevel = 0.8f;
-    float releaseSec = 0.3f;
     float tuneSemitones = 0.0f;
     float fineCents = 0.0f;
     OutputMode outputMode = OutputMode::kMain;
     float volume = 1.0f;
+    std::array<Adsr, 2> env{};
+    std::array<Lfo, 2> lfo{};
+    ModDest modDest[kModSources][kModSlots] = {};
+    float modAmount[kModSources][kModSlots] = {};
 
     // Note and voice state.
     float currentNote = 60.0f;
+    float tempoBpm = 120.0f;
     bool gate = false;
     bool triggerHigh = false;
+    bool trigCvHigh = false;
     int forceTriggerLowBlocks = 0;
     bool active = false;
-    EnvStage envStage = EnvStage::kIdle;
-    float envLevel = 0.0f;
     int silentBlocks = 0;
     int noteAgeBlocks = 0;
 

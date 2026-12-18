@@ -70,17 +70,50 @@ static void host_meta_set_param(void*, int id, const PsynParamDesc* d)
 }
 static void host_meta_add_sample_slot(void*, const PsynSampleSlotDesc*) {}
 static std::vector<std::string> g_flatSections;
-static void host_meta_add_flat_section(void*, const char* name, const char*, const PsynLayoutElement*, int)
+static std::vector<int> g_flatSectionSizes;
+static void host_meta_add_flat_section(void*, const char* name, const char*, const PsynLayoutElement*, int count)
 {
     g_flatSections.push_back(name ? name : "");
+    g_flatSectionSizes.push_back(count);
 }
 static int host_meta_add_33_section(void*, const char*, const char*, const PsynLayoutElement*, int) { return 0; }
 static void host_meta_add_33_subsection(void*, int, const char*, const PsynLayoutElement*, int) {}
 static void host_meta_set_default_macro(void*, int, const PsynMacroDesc*) {}
 static int32_t host_read_file(const char*, void*, uint32_t) { return -1; }
 static int32_t host_write_file(const char*, const void*, uint32_t) { return -1; }
-static bool host_load_wav_file(const char*, int16_t**, uint32_t*, uint8_t*, uint32_t*) { return false; }
-static void host_free_wav_file(int16_t*) {}
+static std::string g_hostFsRoot = "/tmp/macro-host-fs"; // stands in for the SD card root
+// Minimal 16-bit PCM reader standing in for the firmware's load_wav_file (mono out).
+static bool host_load_wav_file(const char* path, int16_t** out, uint32_t* frames, uint8_t* ch, uint32_t* rate)
+{
+    FILE* f = std::fopen((g_hostFsRoot + path).c_str(), "rb");
+    if (!f) return false;
+    unsigned char hdr[44];
+    const bool ok = std::fread(hdr, 1, 44, f) == 44 && std::memcmp(hdr, "RIFF", 4) == 0;
+    uint16_t channels = 1, bits = 16;
+    uint32_t sr = 44100, dataBytes = 0;
+    if (ok)
+    {
+        std::memcpy(&channels, hdr + 22, 2);
+        std::memcpy(&sr, hdr + 24, 4);
+        std::memcpy(&bits, hdr + 34, 2);
+        std::memcpy(&dataBytes, hdr + 40, 4);
+    }
+    if (!ok || bits != 16 || channels != 1)
+    {
+        std::fclose(f);
+        return false;
+    }
+    const uint32_t n = dataBytes / 2;
+    auto* pcm = static_cast<int16_t*>(std::malloc(n * sizeof(int16_t)));
+    const size_t got = std::fread(pcm, 2, n, f);
+    std::fclose(f);
+    *out = pcm;
+    *frames = static_cast<uint32_t>(got);
+    *ch = 1;
+    *rate = sr;
+    return true;
+}
+static void host_free_wav_file(int16_t* p) { std::free(p); }
 
 // ------------------------------------------------------------------ helpers --
 static bool writeWav(const std::string& path, const std::vector<float>& l, const std::vector<float>& r)
@@ -165,6 +198,9 @@ struct Rig
     void resetToDefaults()
     {
         for (auto& [k, v] : g_paramInfo) { g_patchValues[k] = v.def; api->voice_on_param_change(voice, k, true, v.def); }
+        // Mute the default Env 2 -> Timbre route so the amp, tuning and sleep tests measure the
+        // oscillator alone; T1 checks the route itself is present by default.
+        set("Env 2 Amount A", 0.0f);
     }
     void midi(uint8_t type, uint8_t note, uint8_t vel = 100)
     {
@@ -216,11 +252,31 @@ int main()
     const PsynPluginApi* api = psyn_plugin_entry(&host);
     if (!api) { std::printf("FAIL: plugin entry returned null\n"); return 1; }
 
+    // After plugin entry: the SDK bridge routes operator new through the host allocator.
+    // Before create_metadata: that is when the plugin scans /System/Envelopes.
+    // A user wavetable for slot U 001: a falling ramp from +32767 to 0 (unipolar).
+    {
+        const std::string dir = g_hostFsRoot + "/System/Envelopes";
+        std::system(("rm -rf '" + g_hostFsRoot + "' && mkdir -p '" + dir + "'").c_str());
+        std::vector<float> ramp(256);
+        for (int i = 0; i < 256; ++i) ramp[i] = 1.0f - i / 255.0f;
+        // writeWav writes stereo; write mono 16-bit by hand instead.
+        FILE* f = std::fopen((dir + "/001.wav").c_str(), "wb");
+        auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+        auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+        std::fwrite("RIFF", 1, 4, f); u32(36 + 512); std::fwrite("WAVEfmt ", 1, 8, f);
+        u32(16); u16(1); u16(1); u32(44100); u32(88200); u16(2); u16(16);
+        std::fwrite("data", 1, 4, f); u32(512);
+        for (float v : ramp) { int16_t s = static_cast<int16_t>(v * 32767.f); std::fwrite(&s, 2, 1, f); }
+        std::fclose(f);
+    }
+
+
     // T1 metadata ---------------------------------------------------------------
     std::printf("[T1] metadata\n");
     int dummyPatch = 0;
     api->create_metadata(&dummyPatch, &dummyPatch);
-    CHECK(g_paramInfo.size() == 18, "expected 18 params, got %zu", g_paramInfo.size());
+    CHECK(g_paramInfo.size() == 50, "expected 50 params, got %zu", g_paramInfo.size());
     for (auto& [k, v] : g_paramInfo)
     {
         std::printf("  %2d %-14s def=%-7g range=[%g, %g]%s\n", k, v.name.c_str(), v.def, v.min, v.max, v.isEnum ? " enum" : "");
@@ -232,6 +288,14 @@ int main()
     for (const auto& n : g_flatSections) std::printf(" [%s]", n.c_str());
     std::printf("\n");
     CHECK(g_flatSections.size() <= 6, "%zu flat sections; the patch editor shows only 6 tiles", g_flatSections.size());
+    // The firmware's section list arrays hold 30 params and do not bounds-check; the loader
+    // adds Voice Sleep to the Voice section, so that one must leave a spare slot.
+    for (size_t i = 0; i < g_flatSections.size(); ++i)
+    {
+        const int limit = g_flatSections[i] == "Voice" ? 29 : 30;
+        CHECK(g_flatSectionSizes[i] <= limit, "section [%s] has %d params (firmware list holds %d)",
+              g_flatSections[i].c_str(), g_flatSectionSizes[i], limit);
+    }
     for (const auto& n : g_flatSections)
     {
         static const char* kIconKeys[] = { "Amp Envelope", "Amplifier", "Envelope", "Filter", "Voice", "LFO",
@@ -242,6 +306,16 @@ int main()
     }
     CHECK(std::find(g_flatSections.begin(), g_flatSections.end(), "Voice") != g_flatSections.end(),
           "no section named exactly \"Voice\" for the firmware's Voice Sleep switch");
+    {
+        int destA = -1, amtA = -1;
+        for (auto& [k, v] : g_paramInfo)
+        {
+            if (v.name == "Env 2 Dest A") destA = k;
+            if (v.name == "Env 2 Amount A") amtA = k;
+        }
+        CHECK(destA >= 0 && amtA >= 0 && g_paramInfo[destA].def == 3.0f && std::fabs(g_paramInfo[amtA].def - 0.3f) < 1e-3f,
+              "default Env 2 -> Timbre (+30%%) route missing");
+    }
     char buf[64];
     const int modelId = [&] { for (auto& [k, v] : g_paramInfo) if (v.name == "Model") return k; return -1; }();
     std::vector<std::string> modelNames;
@@ -376,7 +450,7 @@ int main()
     // T7 note-on during the release fade ----------------------------------------------
     std::printf("[T7] note-on during the release fade restores full level\n");
     rig.resetToDefaults();
-    rig.set("Release", 1.0f);
+    rig.set("Env 1 Release", 1.0f);
     rig.L.clear(); rig.R.clear();
     rig.midi(PSYN_MIDI_NOTE_ON, 57);
     rig.render(0.6f);
@@ -433,8 +507,8 @@ int main()
     auto onsetVsHeld = [&](float releaseSec)
     {
         rig.resetToDefaults();
-        rig.set("Attack", 0.5f);
-        rig.set("Release", releaseSec);
+        rig.set("Env 1 Attack", 0.5f);
+        rig.set("Env 1 Release", releaseSec);
         rig.L.clear(); rig.R.clear();
         rig.midi(PSYN_MIDI_NOTE_ON, 57);
         rig.render(1.0f);
@@ -494,7 +568,7 @@ int main()
     rig.set("Harmonics", 0.5f);
     rig.set("Morph", 0.0f);
     rig.set("Timbre", 0.0f);
-    rig.set("Env > Morph", -1.0f);
+    rig.set("Plaits Env > Morph", -1.0f);
     rig.L.clear(); rig.R.clear();
     rig.midi(PSYN_MIDI_NOTE_ON, 57);
     std::vector<int> act11;
@@ -535,9 +609,9 @@ int main()
     auto heldRms = [&](float sustain, float attack, float* early)
     {
         rig.resetToDefaults();
-        rig.set("Sustain", sustain);
-        rig.set("Attack", attack);
-        rig.set("Decay", 0.05f);
+        rig.set("Env 1 Sustain", sustain);
+        rig.set("Env 1 Attack", attack);
+        rig.set("Env 1 Decay", 0.05f);
         rig.L.clear(); rig.R.clear();
         rig.midi(PSYN_MIDI_NOTE_ON, 57);
         rig.render(1.4f);
@@ -557,6 +631,114 @@ int main()
     // curve gives 0.73) or a stuck stage, not small calibration drift.
     CHECK(sLow / sFull > 0.2f && sLow / sFull < 0.5f, "Sustain 0.4 gave RMS ratio %.2f (pinned near 0.36)", sLow / sFull);
     CHECK(earlySlow < 0.15f * sSlow, "Attack 1 s: first 50 ms at %.0f%% of held level", 100.f * earlySlow / sSlow);
+
+    auto f0At = [&](float a, float b)
+    {
+        return estimatePitch(rig.L.data() + static_cast<int>(a * kSampleRate),
+                             static_cast<int>((b - a) * kSampleRate), kSampleRate);
+    };
+    auto centsOff = [](float f, float target) { return f > 0 ? 1200.f * std::log2(f / target) : 9999.f; };
+
+    // T13 LFO (Tracker wavetable F 049, tempo-synced) -> Pitch ---------------------------
+    std::printf("[T13] LFO 1 -> Pitch: F 049 gate shape, 8 steps at 120 BPM, bipolar, +/-12 st\n");
+    rig.resetToDefaults();
+    rig.set("LFO 1 Wave", 48);    // F 049: two 50%-duty pulses per cycle
+    rig.set("LFO 1 Rate", 8);     // 8 steps = 1 s at 120 BPM
+    rig.set("LFO 1 Polarity", 1); // Bi
+    rig.set("LFO 1 Retrig", 1);   // Note
+    rig.set("LFO 1 Dest A", 1);   // Pitch
+    rig.set("LFO 1 Amount A", 0.5f);
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    rig.render(1.0f);
+    rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+    rig.render(2.0f);
+    {
+        const float hi1 = f0At(0.04f, 0.22f), lo1 = f0At(0.29f, 0.47f), hi2 = f0At(0.54f, 0.72f), lo2 = f0At(0.79f, 0.97f);
+        std::printf("  segments: %.1f Hz, %.1f Hz, %.1f Hz, %.1f Hz (expect 440, 110, 440, 110)\n", hi1, lo1, hi2, lo2);
+        CHECK(std::fabs(centsOff(hi1, 440.f)) < 5 && std::fabs(centsOff(hi2, 440.f)) < 5, "LFO high segments not +12 st");
+        CHECK(std::fabs(centsOff(lo1, 110.f)) < 5 && std::fabs(centsOff(lo2, 110.f)) < 5, "LFO low segments not -12 st");
+    }
+
+    // T14 LFO -> Trigger re-strikes a held Ping note -------------------------------------
+    std::printf("[T14] LFO 1 -> Trigger re-strikes a held LPG Ping note\n");
+    auto countStrikes = [&](bool routeTrigger)
+    {
+        rig.resetToDefaults();
+        rig.set("Amp Mode", 1);
+        rig.set("LPG Decay", 0.15f);
+        rig.set("LFO 1 Wave", 48);
+        rig.set("LFO 1 Rate", 8);
+        rig.set("LFO 1 Polarity", 0); // Uni: 0 or 1
+        rig.set("LFO 1 Retrig", 1);
+        if (routeTrigger)
+        {
+            rig.set("LFO 1 Dest A", 7); // Trigger
+            rig.set("LFO 1 Amount A", 1.0f);
+        }
+        rig.L.clear(); rig.R.clear();
+        rig.midi(PSYN_MIDI_NOTE_ON, 57);
+        rig.render(2.0f);
+        rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+        rig.render(2.0f);
+        // RMS in 10 ms windows over the first 2 s; a strike is a rise from < 20% to > 60% of max.
+        std::vector<float> w;
+        for (size_t a = 0; a + 441 <= static_cast<size_t>(2.0f * kSampleRate); a += 441) w.push_back(rms(rig.L, a, a + 441));
+        const float mx = *std::max_element(w.begin(), w.end());
+        int strikes = 0;
+        bool low = true;
+        for (float v : w)
+        {
+            if (low && v > 0.6f * mx) { ++strikes; low = false; }
+            else if (!low && v < 0.2f * mx) { low = true; }
+        }
+        return strikes;
+    };
+    const int strikesPlain = countStrikes(false);
+    const int strikesLfo = countStrikes(true);
+    std::printf("  strikes in 2 s: key only %d, with LFO -> Trigger %d (expect 1 and 4)\n", strikesPlain, strikesLfo);
+    CHECK(strikesPlain == 1, "held Ping note struck %d times without a trigger route", strikesPlain);
+    CHECK(strikesLfo == 4, "LFO -> Trigger gave %d strikes in 2 s (pulses at 0, 0.5, 1.0, 1.5 s)", strikesLfo);
+
+    // T15 Env 2 -> Pitch sweep ----------------------------------------------------------
+    std::printf("[T15] Env 2 -> Pitch: a decaying sweep from +12 st down to the note\n");
+    rig.resetToDefaults();
+    rig.set("Env 2 Attack", 0.0f);
+    rig.set("Env 2 Decay", 2.0f);
+    rig.set("Env 2 Sustain", 0.0f);
+    rig.set("Env 2 Dest A", 1); // Pitch (replaces the default Timbre route)
+    rig.set("Env 2 Amount A", 0.5f);
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    rig.render(4.0f);
+    rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+    rig.render(2.0f);
+    {
+        const float early = f0At(0.10f, 0.25f), late = f0At(3.2f, 3.6f);
+        std::printf("  early %.1f Hz, after the decay %.1f Hz (expect > 300, then 220)\n", early, late);
+        CHECK(early > 300.f, "Env 2 -> Pitch did not raise the start of the note (%.1f Hz)", early);
+        CHECK(std::fabs(centsOff(late, 220.f)) < 5, "pitch did not settle back to 220 Hz (%.1f Hz)", late);
+    }
+
+    // T16 user wavetable from /System/Envelopes/001.wav drives LFO wave U 001 -----------
+    std::printf("[T16] LFO wave U 001 uses /System/Envelopes/001.wav (a falling ramp)\n");
+    rig.resetToDefaults();
+    rig.set("LFO 1 Wave", 128); // U 001
+    rig.set("LFO 1 Rate", 8);   // 1 s
+    rig.set("LFO 1 Polarity", 0);
+    rig.set("LFO 1 Retrig", 1);
+    rig.set("LFO 1 Dest A", 1);
+    rig.set("LFO 1 Amount A", 0.5f); // 0..+12 st
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    rig.render(1.0f);
+    rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+    rig.render(2.0f);
+    {
+        const float start = f0At(0.03f, 0.12f), end = f0At(0.85f, 0.97f);
+        std::printf("  start of cycle %.1f Hz, end of cycle %.1f Hz (ramp: about 420 falling to about 230)\n", start, end);
+        CHECK(start > 380.f && end < 260.f && end > 215.f, "U 001 did not follow the user .wav ramp");
+    }
 
     // T5 randomizer stays in range ---------------------------------------------------
     std::printf("[T5] randomizer stays inside each parameter's range\n");
