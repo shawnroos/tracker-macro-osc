@@ -39,41 +39,27 @@ and the Model menu order: only ever append.
 | Tile (icon) | Controls |
 |---|---|
 | Osc (oscillator) | Model, Harmonics, Timbre, Morph, Tune, Fine |
-| Env 1 (envelope) | Attack, Decay, Sustain, Release (drives the amp in LPG Gate mode) |
-| Env 2 (envelope) | Attack, Decay, Sustain, Release (default route: Timbre +30%) |
+| Voice (gear) | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
+| Filter (filter) | LPG section: Amp Mode, LPG Decay, LPG Colour |
+| Mod (mod) | Plaits Env > Pitch/Timbre/Morph (the module's internal decay envelope); then for Env 1, Env 2, LFO 1 and LFO 2: Dest A, Amount A, Dest B, Amount B |
+| Env 1 (envelope) | Type; Attack, Decay, Sustain, Release; WT Wave, WT Duration, WT Warp X, WT Warp Y, WT Sustain. Drives the amp in LPG Gate mode |
+| Env 2 (envelope) | The same controls (default route: Timbre +30%) |
 | LFO 1 (LFO) | Wave (F 001-F 128, U 001-U 128), Rate (the Tracker's 29 tempo-synced rates, 128 steps to 1/64 step), Warp X, Warp Y, Polarity (Uni/Bi), Retrig (Free/Note) |
 | LFO 2 (LFO) | Same controls as LFO 1 |
-| Mod (mod) | Plaits Env > Pitch/Timbre/Morph (the module's internal decay envelope); then for Env 1, Env 2, LFO 1 and LFO 2: Dest A, Amount A, Dest B, Amount B |
-| Filter (filter) | LPG section: Amp Mode, LPG Decay, LPG Colour |
-| Voice (gear) | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
 
-### Modulation
+Grid order: Osc, Voice, Filter, Mod / Env 1, Env 2, LFO 1, LFO 2 / macros M1-M7.
 
-Every input the hardware module takes as CV is a destination for both envelopes and both LFOs:
-**Pitch** (V/OCT and FM, +/-24 semitones at full amount), **Harmonics**, **Timbre**, **Morph**,
-**Model** (latched at each strike, as on the module), **Level** (opens the low-pass gate; in
-Ping mode, routing Level replaces the strike, as patching LEVEL does on the module) and
-**Trigger** (a rising edge strikes the voice). Each source has two slots (A, B) with bipolar
-amounts. By default Env 1 drives the amp (LPG Gate) and Env 2 goes to Timbre at +30%, the
-brightness or "filter" control on most models. Every parameter can also be a Tracker macro
-target.
+**Envelope types**
+* **ADSR**: attack, decay to sustain while held, release.
+* **AD**: one-shot attack and decay; note length is ignored.
+* **AR**: attack to full, hold while held, release (Sustain is ignored).
+* **AD Loop**: attack and decay repeat while the key is held, then release.
+* **Wavetable**: the Tracker's WT Env: the chosen shape over WT Duration, shaped by WT Warp X/Y.
+  WT Sustain Off is one-shot; 1-99% holds at that point while the key is held and continues
+  on release.
 
-The LFO waves are the Tracker's wavetable envelope shapes. Plugins cannot read the firmware's
-copy, so the plugin rebuilds them with Polyend's generator. `make parity` compares the two
-independently built banks: all 32,768 table entries and 5,817,600 evaluated points (every shape,
-101 phases, all Warp X/Y pairs) match exactly. Your `/System/Envelopes/*.wav` files load into
-U 001-U 128 with the firmware's rules, once, when the patch metadata is built. On the device
-this scan is untested: if loading a Macro Osc patch is slow the first time, this is why.
-
-Level modulation goes through Plaits' simulated vactrol, which opens fast and closes at a speed
-set by LPG Decay (about 1.5 s at 50%). For deep tremolo, set LPG Decay low.
-
-Patches saved with the earlier 18-parameter build load with the new parameters at their
-defaults, so they pick up the Env 2 -> Timbre +30% route; set Env 2 Amount A to 0 to restore
-them. LFO
-rates follow the Tracker tempo (one step = 15 / BPM seconds). Unlike the Tracker's own
-WT LFO, the plugin cannot see the song position, so Retrig = Note restarts on each note and Free
-runs continuously.
+When Env 1 drives the amp and is a one-shot type (AD, Wavetable), the release fade starts
+when the envelope finishes instead of at note-off; Env 1 Release still sets its length.
 
 The firmware chooses tile icons and labels from words in each section name; plugins cannot
 ship their own icons. The patch editor grid has 16 tiles: these 8 sections, then macros M1-M7.

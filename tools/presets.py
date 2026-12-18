@@ -106,7 +106,8 @@ PRESETS = [
 
     # Formant: Harmonics = formant ratio, Timbre = formant frequency, Morph = formant width.
     P('Vowel Pad', 'Formant', 0.40, 0.40, 0.55, env1=(0.8, 1.0, 0.9, 1.8), lfo1=lfo(TRI, '32'),
-      lfo2=lfo(HUMP, '3/2'), routes=[('l1', 'A', 'Timbre', 0.25), ('l2', 'A', 'Pitch', VIB * 0.6)]),
+      lfo2=lfo(HUMP, '3/2'), env2type='wavetable', env2wt=dict(wave=F(27), dur=2.5, sus=50),
+      routes=[('l1', 'A', 'Timbre', 0.25), ('l2', 'A', 'Pitch', VIB * 0.6), ('e2', 'A', 'Morph', 0.25)]),
     P('Talk Bass', 'Formant', 0.35, 0.30, 0.50, phrase='pluck', note=36, env1=(0.002, 0.35, 0.6, 0.1),
       env2=(0.002, 0.3, 0.0, 0.1), routes=[('e2', 'A', 'Timbre', 0.35)]),
     P('Choir Ah', 'Formant', 0.45, 0.45, 0.65, env1=(0.5, 1.0, 0.9, 1.5), lfo1=lfo(HUMP, '3/2'),
@@ -131,7 +132,8 @@ PRESETS = [
 
     # Wavetable: Harmonics = bank, Timbre = row, Morph = column.
     P('Table Scan Pad', 'Wavetable', 0.20, 0.40, 0.30, env1=(1.0, 1.0, 0.9, 2.0), lfo1=lfo(TRI, '32'),
-      lfo2=lfo(HUMP, '48'), routes=[('l1', 'A', 'Morph', 0.30), ('l2', 'A', 'Timbre', 0.18)]),
+      lfo2=lfo(HUMP, '48'), env2type='wavetable', env2wt=dict(wave=F(35), dur=3.0),
+      routes=[('l1', 'A', 'Morph', 0.30), ('l2', 'A', 'Timbre', 0.18), ('e2', 'A', 'Morph', 0.2)]),
     P('Digital Bass', 'Wavetable', 0.60, 0.30, 0.20, phrase='pluck', note=36, env1=(0.002, 0.35, 0.6, 0.1),
       env2=(0.001, 0.3, 0.0, 0.1), routes=[('e2', 'A', 'Morph', 0.35)]),
     P('PPG Sweep', 'Wavetable', 0.35, 0.25, 0.50, env1=(0.01, 1.5, 0.8, 1.0), env2=(0.005, 2.5, 0.1, 1.0),
@@ -144,7 +146,7 @@ PRESETS = [
     # Chords: Harmonics = chord, Timbre = inversion/transposition, Morph = waveform.
     P('Minor 7 Pad', 'Chords', chord('m7'), 0.35, 0.30, env1=(0.8, 1.0, 0.9, 2.0), lfo1=lfo(TRI, '48'),
       routes=[('l1', 'A', 'Morph', 0.12)]),
-    P('Stab Chords', 'Chords', chord('M'), 0.40, 0.55, phrase='pluck', env1=(0.001, 0.3, 0.0, 0.2),
+    P('Stab Chords', 'Chords', chord('M'), 0.40, 0.55, phrase='pluck', env1=(0.001, 0.3, 0.0, 0.2), env1type='ad',
       env2=(0.001, 0.2, 0.0, 0.2), routes=[('e2', 'A', 'Morph', 0.3)]),
     P('Organ Chords', 'Chords', chord('M7'), 0.30, 0.80, env1=(0.01, 0.2, 1.0, 0.1), lfo1=lfo(HUMP, '1'),
       routes=[('l1', 'A', 'Pitch', VIB * 0.4)]),
@@ -179,7 +181,8 @@ PRESETS = [
 
     # Filtered Noise: Harmonics = LP -> BP -> HP, Timbre = clock frequency, Morph = resonance.
     P('Wind', 'Filtered Noise', 0.35, 0.50, 0.60, env1=(1.5, 1.0, 1.0, 2.5), lfo1=lfo(HUMP, '32'),
-      lfo2=lfo(TRI, '24'), routes=[('l1', 'A', 'Timbre', 0.3), ('l2', 'A', 'Morph', 0.15)]),
+      lfo2=lfo(TRI, '24'), env2type='adloop', env2=(1.2, 1.8, 0.0, 1.0),
+      routes=[('l1', 'A', 'Timbre', 0.3), ('l2', 'A', 'Morph', 0.15), ('e2', 'A', 'Harmonics', 0.15)]),
     P('Surf', 'Filtered Noise', 0.20, 0.45, 0.40, env1=(1.0, 1.0, 1.0, 2.0), lpg=(0.0, 0.5),
       lfo1=lfo(HUMP, '48', retrig=True), routes=[('l1', 'A', 'Timbre', 0.3), ('l1', 'B', 'Level', 0.4)]),
     P('Resonant Ping', 'Filtered Noise', 0.45, 0.50, 0.95, phrase='pluck', amp='ping', lpg=(0.5, 0.6)),
@@ -246,7 +249,7 @@ PRESETS = [
 
     # VA + Filter: Harmonics = resonance/character, Timbre = cutoff, Morph = waveform + sub.
     P('Acid Bass', 'VA + Filter', 0.80, 0.20, 0.60, phrase='pluck', note=36, env1=(0.001, 0.3, 0.7, 0.08),
-      env2=(0.001, 0.2, 0.0, 0.1), routes=[('e2', 'A', 'Timbre', 0.45)]),
+      env2=(0.001, 0.2, 0.0, 0.1), env2type='ad', routes=[('e2', 'A', 'Timbre', 0.45)]),
     P('Fat Analog Bass', 'VA + Filter', 0.30, 0.30, 0.85, phrase='pluck', note=36,
       env1=(0.002, 0.4, 0.7, 0.1), env2=(0.001, 0.35, 0.1, 0.15), routes=[('e2', 'A', 'Timbre', 0.35)]),
     P('Filter Sweep Pad', 'VA + Filter', 0.50, 0.30, 0.50, env1=(0.8, 1.0, 0.9, 2.0), lfo1=lfo(TRI, '32'),
@@ -313,7 +316,7 @@ PRESETS = [
     # String Machine: Harmonics = chord, Timbre = chorus/filter, Morph = registration.
     P('Solina Strings', 'String Machine', chord('OCT'), 0.60, 0.50, env1=(0.3, 1.0, 1.0, 1.5)),
     P('String Chords m7', 'String Machine', chord('m7'), 0.55, 0.45, env1=(0.4, 1.0, 1.0, 1.8)),
-    P('Organ Ensemble', 'String Machine', chord('M'), 0.40, 0.85, env1=(0.01, 0.2, 1.0, 0.2)),
+    P('Organ Ensemble', 'String Machine', chord('M'), 0.40, 0.85, env1=(0.01, 0.2, 1.0, 0.2), env1type='ar'),
     P('Swell Strings', 'String Machine', chord('5'), 0.30, 0.50, env1=(0.8, 1.0, 1.0, 2.0),
       env2=(2.0, 1.0, 1.0, 2.0), routes=[('e2', 'A', 'Timbre', 0.4)]),
     P('Vibrato Strings', 'String Machine', chord('OCT'), 0.65, 0.40, env1=(0.3, 1.0, 1.0, 1.5),
@@ -357,6 +360,13 @@ def preset_values(p, ids):
         a, d, su, r = p.get(key, default)
         for what, val in zip(('Attack', 'Decay', 'Sustain', 'Release'), (a, d, su, r)):
             s(f'Env {i + 1} {what}', val)
+    ENV_TYPES = ['adsr', 'ad', 'ar', 'adloop', 'wavetable']
+    for i in (1, 2):
+        wt = p.get(f'env{i}wt', {})
+        s(f'Env {i} Type', ENV_TYPES.index(p.get(f'env{i}type', 'adsr')))
+        s(f'Env {i} WT Wave', wt.get('wave', 0)); s(f'Env {i} WT Duration', wt.get('dur', 1.0))
+        s(f'Env {i} WT Warp X', wt.get('x', 0)); s(f'Env {i} WT Warp Y', wt.get('y', 0))
+        s(f'Env {i} WT Sustain', wt.get('sus', 0))
     for i, key in enumerate(('lfo1', 'lfo2')):
         l = p.get(key, lfo())
         s(f'LFO {i + 1} Wave', l['wave']); s(f'LFO {i + 1} Rate', l['rate'])

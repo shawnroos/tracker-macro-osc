@@ -276,7 +276,7 @@ int main()
     std::printf("[T1] metadata\n");
     int dummyPatch = 0;
     api->create_metadata(&dummyPatch, &dummyPatch);
-    CHECK(g_paramInfo.size() == 50, "expected 50 params, got %zu", g_paramInfo.size());
+    CHECK(g_paramInfo.size() == 62, "expected 62 params, got %zu", g_paramInfo.size());
     for (auto& [k, v] : g_paramInfo)
     {
         std::printf("  %2d %-14s def=%-7g range=[%g, %g]%s\n", k, v.name.c_str(), v.def, v.min, v.max, v.isEnum ? " enum" : "");
@@ -301,6 +301,9 @@ int main()
         }
         std::printf("\n");
         CHECK(envN == 2 && lfoN == 2, "expected separate Env 1/Env 2 and LFO 1/LFO 2 tiles");
+        const std::vector<std::string> wantOrder = { "Oscillator", "Voice", "LPG Filter", "Modulation",
+                                                     "Envelope 1", "Envelope 2", "LFO 1", "LFO 2" };
+        CHECK(g_flatSections == wantOrder, "tile order is not Osc Voice Filter Mod / Env 1 Env 2 LFO 1 LFO 2");
     }
     // The firmware's section list arrays hold 30 params and do not bounds-check; the loader
     // adds Voice Sleep to the Voice section, so that one must leave a spare slot.
@@ -839,7 +842,7 @@ int main()
 
     // Fresh-voice renders: identical starting state, so two renders can be compared sample by sample.
     auto renderFresh = [&](std::map<std::string, float> overrides, bool muteDefaultEnv2, float seconds,
-                           float retrigAt, std::vector<int>* activity) {
+                           float retrigAt, std::vector<int>* activity, float noteOffAt = -1.0f) {
         std::map<int, float> values;
         for (auto& [k, v] : g_paramInfo) values[k] = v.def;
         auto idOf = [&](const std::string& n) { for (auto& [k, v] : g_paramInfo) if (v.name == n) return k; return -1; };
@@ -860,9 +863,16 @@ int main()
         float bl[kBlock], br[kBlock];
         const int blocks = static_cast<int>(seconds * kSampleRate / kBlock);
         const int retrigBlock = retrigAt > 0 ? static_cast<int>(retrigAt * kSampleRate / kBlock) : -1;
+        const int offBlock = noteOffAt > 0 ? static_cast<int>(noteOffAt * kSampleRate / kBlock) : -1;
         for (int b = 0; b < blocks; ++b)
         {
             if (b == retrigBlock) api->voice_on_midi_event(v, &rig.ctx, &ev);
+            if (b == offBlock)
+            {
+                PsynMidiEvent offEv = ev;
+                offEv.type = PSYN_MIDI_NOTE_OFF;
+                api->voice_on_midi_event(v, &rig.ctx, &offEv);
+            }
             api->voice_render_audio(v, &rig.ctx, bl, br, nullptr, 0);
             out.insert(out.end(), bl, bl + kBlock);
             if (activity) activity->push_back(api->voice_is_active(v) ? 1 : 0);
@@ -964,6 +974,81 @@ int main()
         const double d = relDiff(renderFresh({}, false, 0.5f, -1, nullptr), renderFresh({}, true, 0.5f, -1, nullptr), 0, all);
         std::printf("  default vs muted route: %.3f RMS difference\n", d);
         CHECK(d > 0.02, "default Env 2 -> Timbre route has no effect");
+    }
+
+    // T21 envelope types (measured through the amp: Env 1 drives LEVEL in LPG Gate mode) ------
+    std::printf("[T21] envelope types: ADSR, AD, AR, AD Loop, Wavetable (with sustain point)\n");
+    {
+        auto seg = [&](const std::vector<float>& x, float a, float b) {
+            return rms(x, static_cast<size_t>(a * kSampleRate), static_cast<size_t>(b * kSampleRate));
+        };
+        // LPG Decay 0: the vactrol follows LEVEL closely, so RMS tracks the envelope.
+        std::map<std::string, float> base = { { "LPG Decay", 0.0f }, { "Env 1 Attack", 0.01f },
+                                              { "Env 1 Decay", 0.3f }, { "Env 1 Release", 0.05f } };
+        auto with = [&](std::map<std::string, float> extra) { auto m = base; for (auto& [k, v] : extra) m[k] = v; return m; };
+
+        const auto adsr = renderFresh(with({ { "Env 1 Type", 0 }, { "Env 1 Sustain", 0.8f } }), true, 1.5f, -1, nullptr);
+        std::vector<int> actAd;
+        const auto ad = renderFresh(with({ { "Env 1 Type", 1 }, { "Env 1 Sustain", 0.8f } }), true, 1.5f, -1, &actAd);
+        const float adsrHeld = seg(adsr, 1.0f, 1.4f), adHeld = seg(ad, 1.0f, 1.4f), adPeak = seg(ad, 0.01f, 0.06f);
+        const bool adSlept = std::find(actAd.begin(), actAd.end(), 0) != actAd.end();
+        std::printf("  ADSR held %.4f | AD: start %.4f, held %.5f, slept while held %d\n", adsrHeld, adPeak, adHeld, adSlept ? 1 : 0);
+        CHECK(adsrHeld > 0.1f, "ADSR did not sustain");
+        CHECK(adHeld < 0.02f * adPeak && adSlept, "AD did not finish and sleep while the key was held");
+
+        const auto arLow = renderFresh(with({ { "Env 1 Type", 2 }, { "Env 1 Sustain", 0.2f } }), true, 1.5f, -1, nullptr);
+        const auto adsrLow = renderFresh(with({ { "Env 1 Type", 0 }, { "Env 1 Sustain", 0.2f } }), true, 1.5f, -1, nullptr);
+        const auto adsrFull = renderFresh(with({ { "Env 1 Type", 0 }, { "Env 1 Sustain", 1.0f } }), true, 1.5f, -1, nullptr);
+        std::printf("  AR (Sustain 0.2) held %.4f vs ADSR Sustain 1.0 %.4f and ADSR Sustain 0.2 %.4f\n",
+                    seg(arLow, 1.0f, 1.4f), seg(adsrFull, 1.0f, 1.4f), seg(adsrLow, 1.0f, 1.4f));
+        CHECK(std::fabs(seg(arLow, 1.0f, 1.4f) / seg(adsrFull, 1.0f, 1.4f) - 1.0f) < 0.05f, "AR did not hold full level");
+        // Also right after the attack (where a decay stage would dip toward Sustain first).
+        CHECK(seg(arLow, 0.15f, 0.35f) > 0.95f * seg(arLow, 1.0f, 1.4f), "AR dipped after the attack (%.4f vs %.4f)",
+              seg(arLow, 0.15f, 0.35f), seg(arLow, 1.0f, 1.4f));
+        CHECK(seg(adsrLow, 1.0f, 1.4f) < 0.6f * seg(arLow, 1.0f, 1.4f), "AR and ADSR Sustain 0.2 look the same");
+
+        const auto loop = renderFresh(with({ { "Env 1 Type", 3 }, { "Env 1 Attack", 0.05f }, { "Env 1 Decay", 0.15f } }),
+                                      true, 1.5f, -1, nullptr);
+        std::vector<float> w;
+        for (size_t a = 0; a + 441 <= loop.size(); a += 441) w.push_back(rms(loop, a, a + 441));
+        const float mx = *std::max_element(w.begin(), w.end());
+        int peaks = 0;
+        bool low = true;
+        for (float x : w)
+        {
+            if (low && x > 0.6f * mx) { ++peaks; low = false; }
+            else if (!low && x < 0.2f * mx) low = true;
+        }
+        std::printf("  AD Loop: %d peaks in 1.5 s held\n", peaks);
+        CHECK(peaks >= 4, "AD Loop did not repeat while held (%d peaks)", peaks);
+
+        std::vector<int> actWt;
+        const auto wt = renderFresh(with({ { "Env 1 Type", 4 }, { "Env 1 WT Wave", 48 }, { "Env 1 WT Duration", 1.0f } }),
+                                    true, 1.6f, -1, &actWt);
+        const float w1 = seg(wt, 0.06f, 0.2f), w2 = seg(wt, 0.31f, 0.45f), w3 = seg(wt, 0.56f, 0.7f), w4 = seg(wt, 1.3f, 1.5f);
+        const bool wtSlept = std::find(actWt.begin(), actWt.end(), 0) != actWt.end();
+        std::printf("  Wavetable F 049 over 1 s: %.4f %.4f %.4f, after the end %.5f, slept %d\n", w1, w2, w3, w4, wtSlept ? 1 : 0);
+        CHECK(w1 > 5 * w2 && w3 > 5 * w2, "Wavetable envelope did not follow the F 049 shape");
+        CHECK(w4 < 0.01f * w1 && wtSlept, "one-shot Wavetable envelope did not end and sleep");
+
+        // F 080 rises almost linearly. Sustain 40% holds there while held, then continues on release.
+        const auto sus = renderFresh(with({ { "Env 1 Type", 4 }, { "Env 1 WT Wave", 79 }, { "Env 1 WT Duration", 1.0f },
+                                           { "Env 1 WT Sustain", 40 }, { "Env 1 Release", 1.0f } }),
+                                     true, 2.8f, -1, nullptr, 2.0f);
+        const float holdA = seg(sus, 0.6f, 0.9f), holdB = seg(sus, 1.5f, 1.9f), after = seg(sus, 2.25f, 2.45f);
+        std::printf("  Wavetable sustain 40%%: held %.4f then %.4f, after release %.4f\n", holdA, holdB, after);
+        CHECK(std::fabs(holdB / holdA - 1.0f) < 0.05f, "Wavetable sustain point did not hold");
+        CHECK(after > 1.3f * holdB, "Wavetable did not continue past the sustain point after release");
+
+        // Env 2 as a Wavetable modulation source: F 049 into Pitch alternates +12 / 0 st.
+        const auto env2wt = renderFresh({ { "Env 2 Type", 4 }, { "Env 2 WT Wave", 48 }, { "Env 2 WT Duration", 1.0f },
+                                          { "Env 2 Dest A", 1 }, { "Env 2 Amount A", 0.5f } },
+                                        false, 0.8f, -1, nullptr);
+        const float pHi = estimatePitch(env2wt.data() + static_cast<int>(0.06f * kSampleRate), static_cast<int>(0.15f * kSampleRate), kSampleRate);
+        const float pLo = estimatePitch(env2wt.data() + static_cast<int>(0.31f * kSampleRate), static_cast<int>(0.15f * kSampleRate), kSampleRate);
+        std::printf("  Env 2 Wavetable -> Pitch: %.1f Hz then %.1f Hz (expect 440 then 220)\n", pHi, pLo);
+        CHECK(std::fabs(1200.f * std::log2(pHi / 440.f)) < 5 && std::fabs(1200.f * std::log2(pLo / 220.f)) < 5,
+              "Env 2 Wavetable did not drive Pitch");
     }
 
     // T5 randomizer stays in range ---------------------------------------------------
