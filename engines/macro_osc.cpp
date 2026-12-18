@@ -629,8 +629,9 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                 },
               },
               {
-                .name = "Amplifier",
-                .shortName = "Amp",
+                // Tile label comes from the firmware: "Envelope" sections are numbered ("Env 1").
+                .name = "Envelope",
+                .shortName = "Env",
                 .elements = {
                   p(MacroParamId::kAttack),
                   p(MacroParamId::kDecay),

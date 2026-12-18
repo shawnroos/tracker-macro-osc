@@ -41,7 +41,7 @@ and the Model menu order: only ever append.
 | Osc (oscillator) | Model, Harmonics, Timbre, Morph, Tune, Fine |
 | Mod (mod) | Env > Pitch, Env > Timbre, Env > Morph (Plaits' internal decay envelope, bipolar) |
 | Filter (filter) | LPG section: Amp Mode, LPG Decay, LPG Colour |
-| Amp (envelope) | Attack, Decay, Sustain, Release (used in LPG Gate mode) |
+| Env 1 (envelope) | Envelope section: Attack, Decay, Sustain, Release (used in LPG Gate mode) |
 | Voice (gear) | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
 
 The firmware chooses tile icons and labels from words in each section name; plugins cannot
