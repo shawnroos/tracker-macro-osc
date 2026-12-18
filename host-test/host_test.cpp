@@ -330,6 +330,84 @@ int main()
     rig.midi(PSYN_MIDI_NOTE_OFF, 64);
     rig.midi(PSYN_MIDI_NOTE_OFF, 60);
 
+    // T2b tuning across the keyboard and through Tune / Fine ------------------------
+    std::printf("[T2b] tuning across notes and with Tune/Fine (Virtual Analog)\n");
+    struct TuneCase { int note; float tune, fine; };
+    const TuneCase tuneCases[] = { { 33, 0, 0 }, { 57, 0, 0 }, { 81, 0, 0 }, { 57, 7, 50 }, { 57, -12, -25 } };
+    for (const auto& tc : tuneCases)
+    {
+        rig.resetToDefaults();
+        rig.set("Tune", tc.tune);
+        rig.set("Fine", tc.fine);
+        rig.L.clear(); rig.R.clear();
+        rig.midi(PSYN_MIDI_NOTE_ON, static_cast<uint8_t>(tc.note));
+        rig.render(0.6f);
+        rig.midi(PSYN_MIDI_NOTE_OFF, static_cast<uint8_t>(tc.note));
+        rig.render(1.0f);
+        const float expected = 440.f * std::pow(2.f, (tc.note - 69 + tc.tune + tc.fine * 0.01f) / 12.f);
+        const int a = static_cast<int>(0.1f * kSampleRate), len = static_cast<int>(0.45f * kSampleRate);
+        const float f0 = estimatePitch(rig.L.data() + a, len, kSampleRate);
+        const float cents = f0 > 0 ? 1200.f * std::log2(f0 / expected) : NAN;
+        std::printf("  note %d tune %+g fine %+g: expected %.2f Hz, got %.2f Hz (%+.2f c)\n",
+                    tc.note, tc.tune, tc.fine, expected, f0, cents);
+        CHECK(std::isfinite(cents) && std::fabs(cents) < 3.0f, "tuning off at note %d tune %g fine %g", tc.note, tc.tune, tc.fine);
+    }
+
+    // T7 note-on during the release fade ----------------------------------------------
+    std::printf("[T7] note-on during the release fade restores full level\n");
+    rig.resetToDefaults();
+    rig.set("Release", 1.0f);
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    rig.render(0.6f);
+    const float held = rms(rig.L, static_cast<size_t>(0.4f * kSampleRate), static_cast<size_t>(0.6f * kSampleRate));
+    rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+    rig.render(0.4f); // mid-release
+    const size_t relEnd = rig.L.size();
+    const float midRelease = rms(rig.L, relEnd - 4410, relEnd);
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    std::vector<int> act7;
+    rig.render(0.6f, &act7);
+    const float restored = rms(rig.L, relEnd + static_cast<size_t>(0.4f * kSampleRate), relEnd + static_cast<size_t>(0.6f * kSampleRate));
+    float peak7 = 0;
+    bool finite7 = true;
+    for (size_t i = relEnd; i < rig.L.size(); ++i) { finite7 &= std::isfinite(rig.L[i]); peak7 = std::max(peak7, std::fabs(rig.L[i])); }
+    std::printf("  held RMS %.4f, mid-release %.4f, after re-trigger %.4f\n", held, midRelease, restored);
+    CHECK(midRelease < 0.8f * held, "release fade not audible before re-trigger");
+    CHECK(restored > 0.9f * held && restored < 1.1f * held, "re-trigger did not restore the held level");
+    CHECK(finite7 && peak7 < 1.5f, "re-trigger produced non-finite or clipping output");
+    CHECK(std::find(act7.begin(), act7.end(), 0) == act7.end(), "voice slept while held after re-trigger");
+    rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+    rig.render(3.0f);
+
+    // T8 Ping mode must not cut sparse models early ---------------------------------
+    std::printf("[T8] Ping sleep follows the LPG, not output gaps\n");
+    auto pingSleepSeconds = [&](int model, float timbre, float harmonics)
+    {
+        rig.resetToDefaults();
+        rig.set("Amp Mode", 1);
+        rig.set("LPG Decay", 0.6f); // LPG closes to 1e-4 in about 3.6 s (measured)
+        rig.set("Model", static_cast<float>(model));
+        rig.set("Timbre", timbre);
+        rig.set("Harmonics", harmonics);
+        rig.L.clear(); rig.R.clear();
+        rig.midi(PSYN_MIDI_NOTE_ON, 57);
+        std::vector<int> a;
+        rig.render(8.0f, &a);
+        rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+        rig.render(0.5f);
+        const auto it = std::find(a.begin(), a.end(), 0);
+        return it == a.end() ? -1.0f : (it - a.begin()) * kBlock / float(kSampleRate);
+    };
+    const float vaSleep = pingSleepSeconds(0, 0.5f, 0.5f);        // continuous source
+    const float particleSleep = pingSleepSeconds(10, 0.05f, 0.5f); // sparse: low density
+    const float speechSleep = pingSleepSeconds(7, 0.5f, 0.6f);     // word bank (self-enveloped)
+    std::printf("  sleeps after: Virtual Analog %.2fs, Particle (sparse) %.2fs, Speech (words) %.2fs\n",
+                vaSleep, particleSleep, speechSleep);
+    CHECK(vaSleep > 0.0f, "VA ping never slept within 8 s");
+    CHECK(particleSleep >= 0.9f * vaSleep, "sparse Particle slept at %.2fs, before the LPG closed (VA %.2fs)", particleSleep, vaSleep);
+    CHECK(speechSleep > 0.3f, "Speech slept after only %.2fs", speechSleep);
+
     // T5 randomizer stays in range ---------------------------------------------------
     std::printf("[T5] randomizer stays inside each parameter's range\n");
     if (api->randomize_patch)

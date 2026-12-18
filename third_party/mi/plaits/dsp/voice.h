@@ -176,6 +176,11 @@ class Voice {
       Frame* frames,
       size_t size);
   inline int active_engine() const { return previous_engine_index_; }
+
+  // Macro Osc port: read-only LPG state, so the host can sleep a voice once its
+  // low-pass gate has closed instead of guessing from output silence.
+  inline float lpg_gain() const { return lpg_envelope_.gain(); }
+  inline bool lpg_bypassed() const { return lpg_bypassed_; }
     
  private:
   void ComputeDecayParameters(const Patch& settings);
@@ -230,6 +235,7 @@ class Voice {
   stmlib::HysteresisQuantizer2 engine_quantizer_;
   
   bool reload_user_data_;
+  bool lpg_bypassed_;  // Macro Osc port
   int previous_engine_index_;
   float engine_cv_;
   

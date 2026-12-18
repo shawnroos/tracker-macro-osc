@@ -28,6 +28,11 @@
 
 #include "plaits/dsp/voice.h"
 
+#if !defined(PLAITS_SAMPLE_RATE_IS_EXACT)
+#error "Build with PLAITS_SAMPLE_RATE_IS_EXACT: the Tracker clock is exact, unlike the module's"
+#endif
+static_assert(PLAITS_SAMPLE_RATE == 44100.0f, "Tracker CE renders at 44.1 kHz");
+
 namespace polysynth
 {
 
@@ -93,9 +98,14 @@ static constexpr std::array<const char*, 4> kOutputModeNames = { "Main", "Aux", 
 constexpr float kInt16ToFloat = 1.0f / 32768.0f;
 // plaits::kSampleRate is `static const`, not constexpr.
 const float kPlaitsBlockSeconds = static_cast<float>(plaits::kBlockSize) / plaits::kSampleRate;
-// About 17 ms of output below -80 dBFS counts as silent.
-constexpr int kSilentBlocksToSleep = 64;
-constexpr float kSilenceThreshold = 3.0f; // in int16 LSBs
+// Ping mode sleeps when the LPG has closed to -80 dB. Self-enveloped models
+// (drums, strings, modal, word-bank speech) bypass the LPG. For those, require
+// 250 ms of output below -80 dBFS, so gaps between particles or words do not cut them off.
+constexpr float kLpgClosedGain = 1e-4f;
+const int kSilentBlocksSelfEnveloped = static_cast<int>(0.25f / kPlaitsBlockSeconds);
+constexpr float kSilenceThreshold = 3.0f; // int16 LSBs, about -80 dBFS
+// Plaits delays TRIGGER by 5 blocks; do not judge the LPG before the strike lands.
+constexpr int kTriggerSettleBlocks = 16;
 
 static_assert(enumutil::EnumMax<MacroParamId>::value == 17,
               "EnumMax must see all 18 params (kModel..kVolume)");
@@ -747,7 +757,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         }
         const float fadeStep = (releaseFade - fadeStart) / static_cast<float>(plaits::kBlockSize);
 
-        // Sleep detection: released (or pinged) and silent for kSilentBlocksToSleep.
+        // Fill the FIFO with the fade applied; track the block peak for sleep detection.
         float peak = 0.0f;
         float fade = fadeStart;
         for (size_t i = 0; i < plaits::kBlockSize; ++i)
@@ -759,9 +769,18 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         }
         ++noteAgeBlocks;
         silentBlocks = (peak < kSilenceThreshold) ? silentBlocks + 1 : 0;
-        const bool mayStop = !gate || ampMode == AmpMode::kPing;
-        const bool envDone = ampMode == AmpMode::kPing || envStage == EnvStage::kIdle;
-        if (mayStop && envDone && noteAgeBlocks > 16 && silentBlocks >= kSilentBlocksToSleep)
+        bool finished = false;
+        if (ampMode == AmpMode::kGate)
+        {
+            finished = !gate && releaseFade == 0.0f; // output is exactly zero from here
+        }
+        else if (noteAgeBlocks > kTriggerSettleBlocks)
+        {
+            finished = plaitsVoice.lpg_bypassed()
+                         ? silentBlocks >= kSilentBlocksSelfEnveloped
+                         : plaitsVoice.lpg_gain() < kLpgClosedGain;
+        }
+        if (finished)
         {
             active = false;
         }

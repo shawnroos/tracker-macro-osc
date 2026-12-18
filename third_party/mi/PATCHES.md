@@ -10,11 +10,17 @@ commits named in `NOTICE.md`.
 | `plaits/user_data.h` | Replaced with a stub whose `ptr()` returns `NULL`. | The upstream version writes to STM32 flash. The 6-Op FM models fall back to the built-in DX7 banks. |
 | `plaits/dsp/speech/lpc_speech_synth_controller.cc` | The LPC clock is `rate_ratio * 8000 / kSampleRate`. Upstream used `rate_ratio / 6`. | `/ 6` gives 8 kHz only at 48 kHz. Measured before the fix: Speech was 146.7 cents flat at 44.1 kHz. |
 | `plaits/dsp/fx/diffuser.h` | The LFO rate is `0.3f / kSampleRate`. Upstream used `/ 48000.0f`. | Hard-coded rate. |
+| `plaits/dsp/fx/ensemble.h` | The ensemble LFO phase increments are computed from `kCorrectedSampleRate` (0.75 Hz and 6.576 Hz). Upstream hard-codes 67289 and 589980. | The literals are right only at 47,872 Hz, so the String Machine chorus ran 8% slow. At the module rate the formulas give 67287 and 589982 (within 0.004%). |
+| `plaits/dsp/voice.h`, `voice.cc` | Adds read-only `lpg_gain()` and `lpg_bypassed()`. | Ping-mode voices sleep when the LPG closes. Sleeping on output silence alone cut a sparse Particle voice at 0.05 s, against 3.8 s for the same LPG (host test T8). |
+| `plaits/dsp/dsp.h` | A missing `PLAITS_SAMPLE_RATE` is a compile error. | The engine and DSP builds cannot drift apart silently. The engine also `static_assert`s 44100. |
 
 ## Known remaining differences from the hardware module
 
-* Delay lines sized in samples (diffuser, string machine ensemble, string/modal resonator
-  buffers) are 8.8% longer in time at 44.1 kHz. All pitches are still computed from
-  `kSampleRate`, so tuning is unaffected (measured within 0.11 cents through the plugin).
+* Delay lines sized in samples (diffuser, ensemble, string/modal resonator buffers) are
+  8.8% longer in time at 44.1 kHz. Pitch is computed from `kSampleRate`, so tuning is
+  unaffected. In host test T2b, Virtual Analog measured within 0.09 cents at 55, 220 and
+  880 Hz and with Tune/Fine offsets. In T2, the clean-pitch models (VA, Waveshaper,
+  Formant, Additive, Wavetable, VA+Filter, Phase Dist, Wave Terrain) were within 0.11 cents
+  at 220 Hz. All results are from the Apple Silicon host build.
 * LPC speech is about 4 cents sharper than on the module. Upstream mixes nominal and
   corrected rates in the LPC path.

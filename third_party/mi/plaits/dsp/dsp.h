@@ -36,7 +36,7 @@ namespace plaits {
 // Macro Osc port: the sample rate is a build-time setting. The Tracker renders at exactly
 // 44100 Hz, so PLAITS_SAMPLE_RATE=44100.0f is passed and the corrected rate equals it.
 #ifndef PLAITS_SAMPLE_RATE
-#define PLAITS_SAMPLE_RATE 48000.0f
+#error "Define PLAITS_SAMPLE_RATE (44100.0f plus PLAITS_SAMPLE_RATE_IS_EXACT for the Tracker; 48000.0f for module behaviour)"
 #endif
 static const float kSampleRate = PLAITS_SAMPLE_RATE;
 

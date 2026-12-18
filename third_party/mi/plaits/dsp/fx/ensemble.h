@@ -70,8 +70,14 @@ class Ensemble {
       const uint32_t one_third = 1417339207UL;
       const uint32_t two_third = 2834678415UL;
       
-      phase_1_ += 67289; // 0.75 Hz
-      phase_2_ += 589980; // 6.57 Hz
+      // Macro Osc port: upstream hard-codes 67289 and 589980, which are 0.75 Hz and 6.576 Hz
+      // only at the module's 47872.34 Hz. These expressions give the same values there.
+      static const uint32_t kSlowIncrement =
+          static_cast<uint32_t>(0.75f * 4294967296.0f / kCorrectedSampleRate);
+      static const uint32_t kFastIncrement =
+          static_cast<uint32_t>(6.57603f * 4294967296.0f / kCorrectedSampleRate);
+      phase_1_ += kSlowIncrement; // 0.75 Hz
+      phase_2_ += kFastIncrement; // 6.57 Hz
       float slow_0 = SineRaw(phase_1_);
       float slow_120 = SineRaw(phase_1_ + one_third);
       float slow_240 = SineRaw(phase_1_ + two_third);

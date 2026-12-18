@@ -73,6 +73,7 @@ void Voice::Init(BufferAllocator* allocator) {
   engine_quantizer_.Init(engines_.size(), 0.05f, true);
   previous_engine_index_ = -1;
   reload_user_data_ = false;
+  lpg_bypassed_ = true;  // Macro Osc port
   engine_cv_ = 0.0f;
   
   out_post_processor_.Init();
@@ -229,6 +230,7 @@ void Voice::Render(
   
   bool lpg_bypass = already_enveloped || \
       (!modulations.level_patched && !modulations.trigger_patched);
+  lpg_bypassed_ = lpg_bypass;  // Macro Osc port
   
   // Compute LPG parameters.
   if (!lpg_bypass) {
