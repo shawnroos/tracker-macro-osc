@@ -220,6 +220,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         {
             tracker_wt::initFactory(); // normally already done in createMetadata
         }
+        env[1].type = EnvType::kWavetable; // Env 2 is the wavetable envelope (WT Env)
         modDest[1][0] = ModDest::kTimbre; // Env 2 -> Timbre by default (see kModFirst params)
         modAmount[1][0] = 0.3f;
     }
@@ -424,7 +425,12 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
             const int x = static_cast<int>(std::lround(*val));
             if constexpr (W == 0)
             {
-                e.type = static_cast<EnvType>(std::clamp(x, 0, static_cast<int>(EnvType::kCount) - 1));
+                // Env 1: ADSR, AD, AR or AD Loop. Env 2 is always the wavetable envelope, so its
+                // (hidden) Type param is ignored.
+                if constexpr (E == 0)
+                {
+                    e.type = static_cast<EnvType>(std::clamp(x, 0, static_cast<int>(EnvType::kWavetable) - 1));
+                }
             }
             else if constexpr (W == 1) e.wtWave = std::clamp(x, 0, tracker_wt::kCount - 1);
             else if constexpr (W == 2) e.wtDuration = *val;
@@ -441,9 +447,9 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         switch (w)
         {
             case 0:
-                d.defaultValue = 0;
+                d.defaultValue = e == 0 ? 0 : static_cast<int>(EnvType::kWavetable);
                 d.minValue = 0;
-                d.maxValue = static_cast<int>(EnvType::kCount) - 1;
+                d.maxValue = (e == 0 ? static_cast<int>(EnvType::kWavetable) : static_cast<int>(EnvType::kCount)) - 1;
                 d.isEnum = true;
                 d.valueFormatter = [](const Patch&, Patch::paramvalue_t v) {
                     return std::string(kEnvTypeNames[std::clamp(static_cast<int>(std::lround(v)), 0, static_cast<int>(EnvType::kCount) - 1)]);
@@ -915,12 +921,10 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         };
         using P = MacroParamId;
         const auto osc = ids({ *P::kModel, *P::kHarmonics, *P::kTimbre, *P::kMorph, *P::kTune, *P::kFine });
-        auto envPage = [&](int e, std::vector<EE> adsr) {
-            auto wt = ids({ envExtParam(e, 1), envExtParam(e, 2), envExtParam(e, 3), envExtParam(e, 4), envExtParam(e, 5) });
-            return concat({ ids({ envExtParam(e, 0) }), adsr, wt });
-        };
-        const auto env1 = envPage(0, ids({ *P::kAttack, *P::kDecay, *P::kSustain, *P::kRelease }));
-        const auto env2 = envPage(1, range(*P::kEnv2Attack, 4));
+        // Env 1 is the regular envelope; Env 2 is the wavetable envelope. Env 1's WT params and
+        // Env 2's ADSR and Type params keep their IDs (patches load by position) but are not shown.
+        const auto env1 = ids({ envExtParam(0, 0), *P::kAttack, *P::kDecay, *P::kSustain, *P::kRelease });
+        const auto env2 = ids({ envExtParam(1, 1), envExtParam(1, 2), envExtParam(1, 3), envExtParam(1, 4), envExtParam(1, 5) });
         const auto lfo1 = range(lfoParam(0, 0), kLfoParamsPer);
         const auto lfo2 = range(lfoParam(1, 0), kLfoParamsPer);
         const auto plaitsEnv = ids({ *P::kFmAmount, *P::kTimbreModAmount, *P::kMorphModAmount });
@@ -934,7 +938,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         // firmware's list arrays do not bounds-check). Tile icons and labels come from
         // substrings in the names: each "Envelope" section is numbered (Env 1, Env 2), and so
         // is each "LFO" section. "Voice" must be exact: the loader appends Voice Sleep there.
-        // Grid order (4 per row): Osc, Voice, Filter, Mod / Env 1, Env 2, LFO 1, LFO 2 / M1-M7.
+        // Grid order (4 per row): Osc, Voice, Filter, Mod / Env 1, Env 2 (WT), LFO 1, LFO 2 / M1-M7.
         metadata.layoutFlat = Patch::Metadata::EditorLayout{ .sections = {
             Section{ .name = "Oscillator", .shortName = "Osc", .elements = osc },
             Section{ .name = "Voice", .shortName = "Voice", .elements = voiceIds },
@@ -942,7 +946,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
             Section{ .name = "Modulation", .shortName = "Mod",
                      .elements = concat({ plaitsEnv, modBySource[0], modBySource[1], modBySource[2], modBySource[3] }) },
             Section{ .name = "Envelope 1", .shortName = "Env 1", .elements = env1 },
-            Section{ .name = "Envelope 2", .shortName = "Env 2", .elements = env2 },
+            Section{ .name = "WT Envelope", .shortName = "Env 2", .elements = env2 }, // tile: "Env 2"
             Section{ .name = "LFO 1", .shortName = "LFO 1", .elements = lfo1 },
             Section{ .name = "LFO 2", .shortName = "LFO 2", .elements = lfo2 },
         } };
@@ -958,12 +962,8 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                                       Subsection{ .name = "Env 2", .elements = modBySource[1] },
                                       Subsection{ .name = "LFO 1", .elements = modBySource[2] },
                                       Subsection{ .name = "LFO 2", .elements = modBySource[3] } } },
-            Section{ .name = "Envelope 1", .shortName = "Env 1",
-                     .subsections = { Subsection{ .name = "ADSR", .elements = { env1.begin(), env1.begin() + 5 } },
-                                      Subsection{ .name = "Wavetable", .elements = { env1.begin() + 5, env1.end() } } } },
-            Section{ .name = "Envelope 2", .shortName = "Env 2",
-                     .subsections = { Subsection{ .name = "ADSR", .elements = { env2.begin(), env2.begin() + 5 } },
-                                      Subsection{ .name = "Wavetable", .elements = { env2.begin() + 5, env2.end() } } } },
+            Section{ .name = "Envelope 1", .shortName = "Env 1", .subsections = { Subsection{ .elements = env1 } } },
+            Section{ .name = "WT Envelope", .shortName = "Env 2", .subsections = { Subsection{ .elements = env2 } } },
             Section{ .name = "LFO 1", .shortName = "LFO 1", .subsections = { Subsection{ .elements = lfo1 } } },
             Section{ .name = "LFO 2", .shortName = "LFO 2", .subsections = { Subsection{ .elements = lfo2 } } },
         } };

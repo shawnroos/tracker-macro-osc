@@ -302,8 +302,11 @@ int main()
         std::printf("\n");
         CHECK(envN == 2 && lfoN == 2, "expected separate Env 1/Env 2 and LFO 1/LFO 2 tiles");
         const std::vector<std::string> wantOrder = { "Oscillator", "Voice", "LPG Filter", "Modulation",
-                                                     "Envelope 1", "Envelope 2", "LFO 1", "LFO 2" };
+                                                     "Envelope 1", "WT Envelope", "LFO 1", "LFO 2" };
         CHECK(g_flatSections == wantOrder, "tile order is not Osc Voice Filter Mod / Env 1 Env 2 LFO 1 LFO 2");
+        // Light pages: Env 1 = Type + ADSR, Env 2 = the five WT Env controls.
+        CHECK(g_flatSections.size() == 8 && g_flatSectionSizes[4] == 5 && g_flatSectionSizes[5] == 5,
+              "envelope pages are not 5 controls each");
     }
     // The firmware's section list arrays hold 30 params and do not bounds-check; the loader
     // adds Voice Sleep to the Voice section, so that one must leave a spare slot.
@@ -803,9 +806,8 @@ int main()
     // T15 Env 2 -> Pitch sweep ----------------------------------------------------------
     std::printf("[T15] Env 2 -> Pitch: a decaying sweep from +12 st down to the note\n");
     rig.resetToDefaults();
-    rig.set("Env 2 Attack", 0.0f);
-    rig.set("Env 2 Decay", 2.0f);
-    rig.set("Env 2 Sustain", 0.0f);
+    rig.set("Env 2 WT Wave", 0);        // F 001: an instant rise and a smooth decay
+    rig.set("Env 2 WT Duration", 2.0f);
     rig.set("Env 2 Dest A", 1); // Pitch (replaces the default Timbre route)
     rig.set("Env 2 Amount A", 0.5f);
     rig.L.clear(); rig.R.clear();
@@ -894,6 +896,10 @@ int main()
         // audible; a re-trigger at 0.25 s lets the envelopes reach Model, which latches at strikes.
         const std::map<std::string, float> base = {
             { "LFO 1 Rate", 14 }, { "LFO 2 Rate", 12 }, { "Plaits Env > Timbre", 0.5f },
+            // Env 2 (WT) jumps to its first point at each strike, so Trigger from it only adds
+            // strikes of its own with a multi-pulse shape: F 049's second pulse starts halfway through
+            // its duration; at 0.3 s that is 0.15 s after each strike, inside this 0.5 s render.
+            { "Env 2 WT Wave", 48 }, { "Env 2 WT Duration", 0.3f },
         };
         const auto refA = renderFresh(base, true, 0.5f, 0.25f, nullptr);
         const auto refB = renderFresh(base, true, 0.5f, 0.25f, nullptr);
@@ -1022,33 +1028,30 @@ int main()
         std::printf("  AD Loop: %d peaks in 1.5 s held\n", peaks);
         CHECK(peaks >= 4, "AD Loop did not repeat while held (%d peaks)", peaks);
 
-        std::vector<int> actWt;
-        const auto wt = renderFresh(with({ { "Env 1 Type", 4 }, { "Env 1 WT Wave", 48 }, { "Env 1 WT Duration", 1.0f } }),
-                                    true, 1.6f, -1, &actWt);
-        const float w1 = seg(wt, 0.06f, 0.2f), w2 = seg(wt, 0.31f, 0.45f), w3 = seg(wt, 0.56f, 0.7f), w4 = seg(wt, 1.3f, 1.5f);
-        const bool wtSlept = std::find(actWt.begin(), actWt.end(), 0) != actWt.end();
-        std::printf("  Wavetable F 049 over 1 s: %.4f %.4f %.4f, after the end %.5f, slept %d\n", w1, w2, w3, w4, wtSlept ? 1 : 0);
-        CHECK(w1 > 5 * w2 && w3 > 5 * w2, "Wavetable envelope did not follow the F 049 shape");
-        CHECK(w4 < 0.01f * w1 && wtSlept, "one-shot Wavetable envelope did not end and sleep");
+        // Env 2 is the wavetable envelope. F 049 into Pitch: +12 st, 0, +12 st; after the shape
+        // ends it holds the final point, which for this periodic shape is back at 1 (+12 st).
+        auto pitchAt = [&](const std::vector<float>& x, float a, float b) {
+            return estimatePitch(x.data() + static_cast<int>(a * kSampleRate), static_cast<int>((b - a) * kSampleRate), kSampleRate);
+        };
+        auto cents = [](float f, float target) { return f > 0 ? std::fabs(1200.f * std::log2(f / target)) : 9999.f; };
+        const auto wtShape = renderFresh({ { "Env 2 WT Wave", 48 }, { "Env 2 WT Duration", 1.0f },
+                                           { "Env 2 Dest A", 1 }, { "Env 2 Amount A", 0.5f } },
+                                         false, 1.6f, -1, nullptr);
+        const float s1 = pitchAt(wtShape, 0.06f, 0.21f), s2 = pitchAt(wtShape, 0.31f, 0.46f),
+                    s3 = pitchAt(wtShape, 0.56f, 0.71f), s4 = pitchAt(wtShape, 1.2f, 1.5f);
+        std::printf("  Env 2 WT F 049 -> Pitch: %.1f %.1f %.1f Hz, after the end %.1f Hz (expect 440 220 440, 440)\n", s1, s2, s3, s4);
+        CHECK(cents(s1, 440.f) < 5 && cents(s2, 220.f) < 5 && cents(s3, 440.f) < 5, "Env 2 WT did not follow F 049");
+        CHECK(cents(s4, 440.f) < 5, "Env 2 WT did not hold its final value after the shape finished");
 
-        // F 080 rises almost linearly. Sustain 40% holds there while held, then continues on release.
-        const auto sus = renderFresh(with({ { "Env 1 Type", 4 }, { "Env 1 WT Wave", 79 }, { "Env 1 WT Duration", 1.0f },
-                                           { "Env 1 WT Sustain", 40 }, { "Env 1 Release", 1.0f } }),
-                                     true, 2.8f, -1, nullptr, 2.0f);
-        const float holdA = seg(sus, 0.6f, 0.9f), holdB = seg(sus, 1.5f, 1.9f), after = seg(sus, 2.25f, 2.45f);
-        std::printf("  Wavetable sustain 40%%: held %.4f then %.4f, after release %.4f\n", holdA, holdB, after);
-        CHECK(std::fabs(holdB / holdA - 1.0f) < 0.05f, "Wavetable sustain point did not hold");
-        CHECK(after > 1.3f * holdB, "Wavetable did not continue past the sustain point after release");
-
-        // Env 2 as a Wavetable modulation source: F 049 into Pitch alternates +12 / 0 st.
-        const auto env2wt = renderFresh({ { "Env 2 Type", 4 }, { "Env 2 WT Wave", 48 }, { "Env 2 WT Duration", 1.0f },
-                                          { "Env 2 Dest A", 1 }, { "Env 2 Amount A", 0.5f } },
-                                        false, 0.8f, -1, nullptr);
-        const float pHi = estimatePitch(env2wt.data() + static_cast<int>(0.06f * kSampleRate), static_cast<int>(0.15f * kSampleRate), kSampleRate);
-        const float pLo = estimatePitch(env2wt.data() + static_cast<int>(0.31f * kSampleRate), static_cast<int>(0.15f * kSampleRate), kSampleRate);
-        std::printf("  Env 2 Wavetable -> Pitch: %.1f Hz then %.1f Hz (expect 440 then 220)\n", pHi, pLo);
-        CHECK(std::fabs(1200.f * std::log2(pHi / 440.f)) < 5 && std::fabs(1200.f * std::log2(pLo / 220.f)) < 5,
-              "Env 2 Wavetable did not drive Pitch");
+        // F 080 rises almost linearly to 95% of the way, then drops to 0. WT Sustain 40% holds while
+        // held; after release (1.8 s) it continues from 0.4, measured while still rising.
+        const auto sus = renderFresh({ { "Env 2 WT Wave", 79 }, { "Env 2 WT Duration", 1.0f }, { "Env 2 WT Sustain", 40 },
+                                       { "Env 2 Dest A", 1 }, { "Env 2 Amount A", 0.5f }, { "Env 1 Release", 2.0f } },
+                                     false, 2.6f, -1, nullptr, 1.8f);
+        const float h1 = pitchAt(sus, 0.6f, 0.9f), h2 = pitchAt(sus, 1.4f, 1.75f), after = pitchAt(sus, 2.05f, 2.2f);
+        std::printf("  Env 2 WT sustain 40%%: held %.1f Hz then %.1f Hz, after release %.1f Hz\n", h1, h2, after);
+        CHECK(h1 > 240.f && std::fabs(1200.f * std::log2(h2 / h1)) < 3, "WT sustain point did not hold");
+        CHECK(after > 1.15f * h2, "WT envelope did not continue past the sustain point after release");
     }
 
     // T5 randomizer stays in range ---------------------------------------------------

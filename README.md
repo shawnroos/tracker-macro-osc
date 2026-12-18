@@ -42,23 +42,23 @@ and the Model menu order: only ever append.
 | Voice (gear) | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
 | Filter (filter) | LPG section: Amp Mode, LPG Decay, LPG Colour |
 | Mod (mod) | Plaits Env > Pitch/Timbre/Morph (the module's internal decay envelope); then for Env 1, Env 2, LFO 1 and LFO 2: Dest A, Amount A, Dest B, Amount B |
-| Env 1 (envelope) | Type; Attack, Decay, Sustain, Release; WT Wave, WT Duration, WT Warp X, WT Warp Y, WT Sustain. Drives the amp in LPG Gate mode |
-| Env 2 (envelope) | The same controls (default route: Timbre +30%) |
+| Env 1 (envelope) | Type (ADSR, AD, AR, AD Loop), Attack, Decay, Sustain, Release. Drives the amp in LPG Gate mode |
+| Env 2 (envelope) | The wavetable envelope (WT Env): WT Wave, WT Duration, WT Warp X, WT Warp Y, WT Sustain. Default route: Timbre +30% |
 | LFO 1 (LFO) | Wave (F 001-F 128, U 001-U 128), Rate (the Tracker's 29 tempo-synced rates, 128 steps to 1/64 step), Warp X, Warp Y, Polarity (Uni/Bi), Retrig (Free/Note) |
 | LFO 2 (LFO) | Same controls as LFO 1 |
 
 Grid order: Osc, Voice, Filter, Mod / Env 1, Env 2, LFO 1, LFO 2 / macros M1-M7.
 
-**Envelope types**
-* **ADSR**: attack, decay to sustain while held, release.
-* **AD**: one-shot attack and decay; note length is ignored.
-* **AR**: attack to full, hold while held, release (Sustain is ignored).
-* **AD Loop**: attack and decay repeat while the key is held, then release.
-* **Wavetable**: the Tracker's WT Env: the chosen shape over WT Duration, shaped by WT Warp X/Y.
+**Envelopes.** Env 1 is the regular envelope; Env 2 is the wavetable envelope.
+* Env 1 **ADSR**: attack, decay to sustain while held, release.
+* Env 1 **AD**: one-shot attack and decay; note length is ignored.
+* Env 1 **AR**: attack to full, hold while held, release (Sustain is ignored).
+* Env 1 **AD Loop**: attack and decay repeat while the key is held, then release.
+* Env 2 is the Tracker's WT Env: the chosen shape over WT Duration, shaped by WT Warp X/Y.
   WT Sustain Off is one-shot; 1-99% holds at that point while the key is held and continues
-  on release.
+  on release. After the shape ends it holds its final point.
 
-When Env 1 drives the amp and is a one-shot type (AD, Wavetable), the release fade starts
+When Env 1 drives the amp and is set to AD (one-shot), the release fade starts
 when the envelope finishes instead of at note-off; Env 1 Release still sets its length.
 
 The firmware chooses tile icons and labels from words in each section name; plugins cannot

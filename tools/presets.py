@@ -106,7 +106,7 @@ PRESETS = [
 
     # Formant: Harmonics = formant ratio, Timbre = formant frequency, Morph = formant width.
     P('Vowel Pad', 'Formant', 0.40, 0.40, 0.55, env1=(0.8, 1.0, 0.9, 1.8), lfo1=lfo(TRI, '32'),
-      lfo2=lfo(HUMP, '3/2'), env2type='wavetable', env2wt=dict(wave=F(27), dur=2.5, sus=50),
+      lfo2=lfo(HUMP, '3/2'), env2wt=dict(wave=F(27), dur=2.5, sus=50),
       routes=[('l1', 'A', 'Timbre', 0.25), ('l2', 'A', 'Pitch', VIB * 0.6), ('e2', 'A', 'Morph', 0.25)]),
     P('Talk Bass', 'Formant', 0.35, 0.30, 0.50, phrase='pluck', note=36, env1=(0.002, 0.35, 0.6, 0.1),
       env2=(0.002, 0.3, 0.0, 0.1), routes=[('e2', 'A', 'Timbre', 0.35)]),
@@ -132,7 +132,7 @@ PRESETS = [
 
     # Wavetable: Harmonics = bank, Timbre = row, Morph = column.
     P('Table Scan Pad', 'Wavetable', 0.20, 0.40, 0.30, env1=(1.0, 1.0, 0.9, 2.0), lfo1=lfo(TRI, '32'),
-      lfo2=lfo(HUMP, '48'), env2type='wavetable', env2wt=dict(wave=F(35), dur=3.0),
+      lfo2=lfo(HUMP, '48'), env2wt=dict(wave=F(35), dur=3.0),
       routes=[('l1', 'A', 'Morph', 0.30), ('l2', 'A', 'Timbre', 0.18), ('e2', 'A', 'Morph', 0.2)]),
     P('Digital Bass', 'Wavetable', 0.60, 0.30, 0.20, phrase='pluck', note=36, env1=(0.002, 0.35, 0.6, 0.1),
       env2=(0.001, 0.3, 0.0, 0.1), routes=[('e2', 'A', 'Morph', 0.35)]),
@@ -180,9 +180,9 @@ PRESETS = [
       routes=[('l1', 'A', 'Harmonics', 0.15), ('l2', 'A', 'Morph', 0.1)]),
 
     # Filtered Noise: Harmonics = LP -> BP -> HP, Timbre = clock frequency, Morph = resonance.
-    P('Wind', 'Filtered Noise', 0.35, 0.50, 0.60, env1=(1.5, 1.0, 1.0, 2.5), lfo1=lfo(HUMP, '32'),
-      lfo2=lfo(TRI, '24'), env2type='adloop', env2=(1.2, 1.8, 0.0, 1.0),
-      routes=[('l1', 'A', 'Timbre', 0.3), ('l2', 'A', 'Morph', 0.15), ('e2', 'A', 'Harmonics', 0.15)]),
+    P('Wind', 'Filtered Noise', 0.35, 0.50, 0.60, lfo1=lfo(HUMP, '32'),
+      lfo2=lfo(TRI, '24'), env1type='adloop', env1=(1.5, 2.0, 0.0, 2.5),
+      routes=[('l1', 'A', 'Timbre', 0.3), ('l2', 'A', 'Morph', 0.15)]),
     P('Surf', 'Filtered Noise', 0.20, 0.45, 0.40, env1=(1.0, 1.0, 1.0, 2.0), lpg=(0.0, 0.5),
       lfo1=lfo(HUMP, '48', retrig=True), routes=[('l1', 'A', 'Timbre', 0.3), ('l1', 'B', 'Level', 0.4)]),
     P('Resonant Ping', 'Filtered Noise', 0.45, 0.50, 0.95, phrase='pluck', amp='ping', lpg=(0.5, 0.6)),
@@ -249,7 +249,7 @@ PRESETS = [
 
     # VA + Filter: Harmonics = resonance/character, Timbre = cutoff, Morph = waveform + sub.
     P('Acid Bass', 'VA + Filter', 0.80, 0.20, 0.60, phrase='pluck', note=36, env1=(0.001, 0.3, 0.7, 0.08),
-      env2=(0.001, 0.2, 0.0, 0.1), env2type='ad', routes=[('e2', 'A', 'Timbre', 0.45)]),
+      env2=(0.001, 0.2, 0.0, 0.1), routes=[('e2', 'A', 'Timbre', 0.45)]),
     P('Fat Analog Bass', 'VA + Filter', 0.30, 0.30, 0.85, phrase='pluck', note=36,
       env1=(0.002, 0.4, 0.7, 0.1), env2=(0.001, 0.35, 0.1, 0.15), routes=[('e2', 'A', 'Timbre', 0.35)]),
     P('Filter Sweep Pad', 'VA + Filter', 0.50, 0.30, 0.50, env1=(0.8, 1.0, 0.9, 2.0), lfo1=lfo(TRI, '32'),
@@ -346,6 +346,18 @@ def default_macros(p):
         ('LPG', True, [('LPG Decay', 0.6), ('LPG Colour', 0.6)]),
     ]
 
+def env2_as_wavetable(a, d, s, r):
+    """An ADSR-style Env 2 expressed as the Tracker wavetable envelope (Env 2's only type).
+    Fast attacks become the F 004 decay ((1-t)^1.85) over the old Decay, holding at the old
+    Sustain level when there was one; slow attacks become the F 018 rise-and-fall over twice
+    the Attack, holding at the peak when the old envelope sustained."""
+    if a < 0.1:
+        sus = 0
+        if s > 0.02:
+            sus = min(99, max(1, round(100 * (1 - s ** (1 / 1.85)))))
+        return dict(wave=F(4), dur=max(0.05, d), sus=sus)
+    return dict(wave=F(18), dur=2 * a, sus=50 if s > 0.3 else 0)
+
 def preset_values(p, ids):
     v = {}
     def s(name, value):
@@ -360,13 +372,17 @@ def preset_values(p, ids):
         a, d, su, r = p.get(key, default)
         for what, val in zip(('Attack', 'Decay', 'Sustain', 'Release'), (a, d, su, r)):
             s(f'Env {i + 1} {what}', val)
-    ENV_TYPES = ['adsr', 'ad', 'ar', 'adloop', 'wavetable']
-    for i in (1, 2):
-        wt = p.get(f'env{i}wt', {})
-        s(f'Env {i} Type', ENV_TYPES.index(p.get(f'env{i}type', 'adsr')))
-        s(f'Env {i} WT Wave', wt.get('wave', 0)); s(f'Env {i} WT Duration', wt.get('dur', 1.0))
-        s(f'Env {i} WT Warp X', wt.get('x', 0)); s(f'Env {i} WT Warp Y', wt.get('y', 0))
-        s(f'Env {i} WT Sustain', wt.get('sus', 0))
+    # Env 1 is the regular envelope (ADSR, AD, AR, AD Loop); Env 2 is always the wavetable
+    # envelope. Its WT settings come from env2wt, or are converted from an ADSR-style env2.
+    ENV1_TYPES = ['adsr', 'ad', 'ar', 'adloop']
+    s('Env 1 Type', ENV1_TYPES.index(p.get('env1type', 'adsr')))
+    s('Env 1 WT Wave', 0); s('Env 1 WT Duration', 1.0); s('Env 1 WT Warp X', 0); s('Env 1 WT Warp Y', 0)
+    s('Env 1 WT Sustain', 0)
+    wt = p.get('env2wt') or (env2_as_wavetable(*p['env2']) if 'env2' in p else dict(wave=F(1), dur=1.0))
+    s('Env 2 Type', 4)
+    s('Env 2 WT Wave', wt.get('wave', 0)); s('Env 2 WT Duration', wt.get('dur', 1.0))
+    s('Env 2 WT Warp X', wt.get('x', 0)); s('Env 2 WT Warp Y', wt.get('y', 0))
+    s('Env 2 WT Sustain', wt.get('sus', 0))
     for i, key in enumerate(('lfo1', 'lfo2')):
         l = p.get(key, lfo())
         s(f'LFO {i + 1} Wave', l['wave']); s(f'LFO {i + 1} Rate', l['rate'])
