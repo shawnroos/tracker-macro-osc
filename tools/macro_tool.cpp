@@ -9,6 +9,7 @@
 // and the fraction of the phrase that was audible.
 
 #include "harness.h"
+#include "stmlib/utils/random.h"
 
 #include <fstream>
 #include <sstream>
@@ -74,6 +75,8 @@ static int render(const Plugin& plugin, const char* listPath)
         {
             continue;
         }
+        // A preset's gain must not depend on which noise patch was previewed before it.
+        stmlib::Random::Seed(0x21);
         Session s(plugin, {}, Session::Defaults::kShipped);
         std::istringstream assignments(values);
         while (std::getline(assignments, assignment, ';'))

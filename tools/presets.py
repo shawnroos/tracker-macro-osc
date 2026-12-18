@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Macro Osc factory presets: 5 classics per oscillator model (120 total).
+"""Macro Osc factory presets: 16 presets per oscillator model (384 total).
 
 Pipeline (run via `make presets`):
   1. read the plugin's own parameter table (macro_tool dump-params),
@@ -12,7 +12,12 @@ Pipeline (run via `make presets`):
 Each preset starts from its oscillator (Model, Harmonics, Timbre, Morph), then adds the
 envelopes, LFOs, mod routes and macros that make that oscillator move.
 """
-import math, os, struct, subprocess, sys, html
+import filecmp, html, os, struct, subprocess, sys, zipfile
+
+from preset_spec import (MODELS, DESTS, SRC, F, HUMP, P, SAW_DN, SH, SQUARE, TRI,
+                         VIB, chord, dx, lfo, wt)
+from performance import TARGETS, performance_macro
+from showcase import showcase
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, 'build')
@@ -22,39 +27,6 @@ OUT = os.path.join(BUILD, 'presets', 'MACRO')
 AUDITION = os.path.join(BUILD, 'presets', 'audition')
 TYPE_ID = 700
 VOICE_SLEEP = 1.0  # the loader appends "Voice Sleep" after the plugin's params; firmware saves it too
-
-MODELS = ['Virtual Analog', 'Waveshaper', '2-Op FM', 'Formant', 'Additive', 'Wavetable', 'Chords',
-          'Speech', 'Swarm', 'Filtered Noise', 'Particle', 'Inharm String', 'Modal', 'Bass Drum',
-          'Snare Drum', 'Hi-Hat', 'VA + Filter', 'Phase Dist', '6-Op FM 1', '6-Op FM 2', '6-Op FM 3',
-          'Wave Terrain', 'String Machine', 'Chiptune']
-
-# Plaits quantises some Harmonics settings; aim at the centre of each step.
-CHORDS = ['OCT', '5', 'sus4', 'm', 'm7', 'm9', 'm11', '69', 'M9', 'M7', 'M']
-def chord(name): return (CHORDS.index(name) + 0.5) / 11 / 1.02
-def dx(i): return (i + 0.5) / 32 / 1.02  # 6-op patch index in its bank (32 patches)
-
-def F(n): return n - 1      # factory wave F 001..F 128
-def U(n): return 127 + n    # user wave U 001..U 128
-TRI, HUMP, SAW_DN, RAMP_UP, SQUARE, SH = F(72), F(18), F(65), F(80), F(49), U(97)
-RATES = ['128', '96', '64', '48', '32', '24', '16', '12', '8', '6', '4', '3', '2', '3/2', '1', '3/4',
-         '1/2', '3/8', '1/3', '1/4', '3/16', '1/6', '1/8', '1/12', '1/16', '1/24', '1/32', '1/48', '1/64']
-def R(steps): return RATES.index(steps)
-DESTS = ['Off', 'Pitch', 'Harmonics', 'Timbre', 'Morph', 'Model', 'Level', 'Trigger']
-SRC = {'e1': 'Env 1', 'e2': 'Env 2', 'l1': 'LFO 1', 'l2': 'LFO 2'}
-VIB = 0.15 / 24  # +/-0.15 semitone vibrato as a Pitch amount (full amount = 24 st)
-
-def wt(wave=F(1), dur=1.0, sus=0, x=0, y=0):
-    """Env 2, the wavetable envelope: shape, seconds across it, sustain point in % (0 = one-shot)."""
-    return dict(wave=wave, dur=dur, sus=sus, x=x, y=y)
-
-def lfo(wave=HUMP, rate='16', x=0, y=0, bi=True, retrig=False):
-    return dict(wave=wave, rate=R(rate), x=x, y=y, bi=bi, retrig=retrig)
-
-def P(name, model, harm, timbre, morph, phrase='hold', note=48, **kw):
-    d = dict(name=name, model=MODELS.index(model), harm=harm, timbre=timbre, morph=morph,
-             phrase=phrase, note=note)
-    d.update(kw)
-    return d
 
 # ---------------------------------------------------------------------------------------
 # The presets. Per model: what the oscillator itself does well, then modulation.
@@ -168,7 +140,7 @@ PRESETS = [
     P('Word Bank', 'Speech', 0.60, 0.50, 0.30, phrase='pluck', amp='ping', lpg=(0.6, 0.5)),
     P('Synth Choir', 'Speech', 0.15, 0.35, 0.60, env1=(0.6, 1.0, 0.9, 1.5), lfo1=lfo(HUMP, '3/2'),
       lfo2=lfo(TRI, '32'), routes=[('l1', 'A', 'Pitch', VIB), ('l2', 'A', 'Morph', 0.1)]),
-    P('Speak Sequence', 'Speech', 0.85, 0.50, 0.20, amp='ping', lpg=(0.6, 0.5),
+    P('Speak Sequence', 'Speech', 0.85, 0.50, 0.20, env1=(0, 0.22, 0.9, 0.34), lpg=(0.6, 0.5),
       lfo1=lfo(F(117), '8', bi=False, retrig=True), lfo2=lfo(SQUARE, '4', bi=False, retrig=True),
       routes=[('l1', 'A', 'Morph', 0.5), ('l2', 'A', 'Trigger', 1.0)]),
 
@@ -201,7 +173,7 @@ PRESETS = [
       routes=[('l1', 'A', 'Timbre', 0.12)]),
     P('Crackle Pad', 'Particle', 0.30, 0.50, 0.80, env1=(1.0, 1.0, 0.9, 2.0), lfo1=lfo(TRI, '32'),
       routes=[('l1', 'A', 'Morph', 0.12)]),
-    P('Dust Bells', 'Particle', 0.20, 0.25, 0.90, amp='ping', lpg=(0.7, 0.8), lfo1=lfo(SH, '2'),
+    P('Dust Bells', 'Particle', 0.20, 0.25, 0.90, env1=(0, 0.22, 0.9, 0.34), lpg=(0.7, 0.8), lfo1=lfo(SH, '2'),
       lfo2=lfo(SQUARE, '2', bi=False), routes=[('l1', 'A', 'Pitch', 7 / 24 * 0.5), ('l2', 'A', 'Trigger', 1.0)]),
     P('Geiger', 'Particle', 0.80, 0.10, 0.20, env1=(0.01, 0.5, 1.0, 0.5)),
     P('Particle Swell', 'Particle', 0.40, 0.05, 0.60, env1=(0.05, 1.0, 1.0, 1.5),
@@ -209,13 +181,13 @@ PRESETS = [
 
     # Inharmonic String: Harmonics = inharmonicity, Timbre = excitation brightness, Morph = decay.
     P('Plucked Steel', 'Inharm String', 0.10, 0.60, 0.60, phrase='pluck', amp='ping'),
-    P('Koto', 'Inharm String', 0.30, 0.40, 0.40, phrase='pluck', amp='ping', lfo1=lfo(HUMP, '3/2'),
+    P('Koto', 'Inharm String', 0.31, 0.68, 0.45, phrase='pluck', amp='ping', lfo1=lfo(HUMP, '3/2'),
       routes=[('l1', 'A', 'Pitch', VIB * 0.8)]),
-    P('Sitar Drone', 'Inharm String', 0.50, 0.55, 0.85, note=36, amp='ping', lfo1=lfo(SQUARE, '4', bi=False),
+    P('Sitar Drone', 'Inharm String', 0.50, 0.55, 0.85, note=36, env1=(0, 0.22, 0.9, 0.34), lfo1=lfo(SQUARE, '4', bi=False),
       routes=[('l1', 'A', 'Trigger', 1.0)]),
-    P('Bowed Metal', 'Inharm String', 0.70, 0.30, 0.95, amp='ping', lfo1=lfo(SQUARE, '1/2', bi=False),
+    P('Bowed Metal', 'Inharm String', 0.70, 0.30, 0.95, env1=(0, 0.22, 0.9, 0.34), lfo1=lfo(SQUARE, '1/2', bi=False),
       lfo2=lfo(TRI, '16'), routes=[('l1', 'A', 'Trigger', 1.0), ('l2', 'A', 'Timbre', 0.15)]),
-    P('Dulcimer Seq', 'Inharm String', 0.25, 0.50, 0.55, amp='ping', lfo1=lfo(SQUARE, '2', bi=False),
+    P('Dulcimer Seq', 'Inharm String', 0.25, 0.50, 0.55, env1=(0, 0.22, 0.9, 0.34), lfo1=lfo(SQUARE, '2', bi=False),
       lfo2=lfo(SH, '1'), routes=[('l1', 'A', 'Trigger', 1.0), ('l2', 'A', 'Pitch', 5 / 24)]),
 
     # Modal: Harmonics = material, Timbre = brightness, Morph = decay.
@@ -224,7 +196,7 @@ PRESETS = [
       routes=[('l1', 'A', 'Timbre', 0.12)]),
     P('Glass Bowl', 'Modal', 0.60, 0.30, 0.95, amp='ping'),
     P('Kalimba', 'Modal', 0.40, 0.60, 0.30, phrase='pluck', amp='ping'),
-    P('Struck Pad', 'Modal', 0.50, 0.40, 0.90, amp='ping', lfo1=lfo(SQUARE, '2', bi=False),
+    P('Struck Pad', 'Modal', 0.50, 0.40, 0.90, env1=(0, 0.22, 0.9, 0.34), lfo1=lfo(SQUARE, '2', bi=False),
       lfo2=lfo(SH, '2'), routes=[('l1', 'A', 'Trigger', 1.0), ('l2', 'A', 'Timbre', 0.2)]),
 
     # Bass Drum: Harmonics = attack/overdrive, Timbre = brightness, Morph = decay.
@@ -239,18 +211,22 @@ PRESETS = [
     P('Tight Snare', 'Snare Drum', 0.50, 0.50, 0.30, phrase='drum', amp='ping'),
     P('Fat Snare', 'Snare Drum', 0.40, 0.30, 0.60, phrase='drum', note=45, amp='ping'),
     P('Rim', 'Snare Drum', 0.10, 0.80, 0.10, phrase='drum', note=60, amp='ping'),
-    P('Noisy Clap', 'Snare Drum', 0.90, 0.60, 0.40, phrase='drum', amp='ping'),
+    P('Noisy Clap', 'Snare Drum', 0.98, 0.51, 0.42, phrase='drum', amp='ping', out='aux',
+      env2=wt(F(50), 0.048), routes=[('e2', 'A', 'Trigger', 1)]),
     P('Brush', 'Snare Drum', 0.95, 0.40, 0.70, phrase='drum', amp='ping', lfo1=lfo(SH, '1/2'),
       routes=[('l1', 'A', 'Timbre', 0.15), ('l1', 'B', 'Morph', 0.1)]),
 
     # Hi-Hat: Harmonics = metallic vs noise, Timbre = high-pass, Morph = decay.
     P('Closed Hat', 'Hi-Hat', 0.50, 0.60, 0.10, phrase='drum', note=60, amp='ping'),
     P('Open Hat', 'Hi-Hat', 0.50, 0.55, 0.60, phrase='drum', note=60, amp='ping'),
-    P('Metal Hat', 'Hi-Hat', 0.90, 0.50, 0.30, phrase='drum', note=60, amp='ping'),
-    P('Shaker', 'Hi-Hat', 0.10, 0.80, 0.20, phrase='drum', note=60, amp='ping'),
-    P('Hat Groove', 'Hi-Hat', 0.50, 0.60, 0.20, phrase='drum', note=60, amp='ping',
-      lfo1=lfo(F(52), '8', bi=False, retrig=True), lfo2=lfo(SH, '1/2'),
-      routes=[('l1', 'A', 'Morph', 0.3), ('l2', 'A', 'Timbre', 0.1)]),
+    # Rush raises the depth above Trigger's 50% threshold. A one-shot WT stops even in Ping.
+    P('Metal Hat', 'Hi-Hat', 0.06, 0.53, 0.33, phrase='drum', note=60, amp='ping', out='aux',
+      env2=wt(F(56), .43), routes=[('e2', 'A', 'Trigger', 0)]),
+    P('Shaker', 'Hi-Hat', 0.96, 0.72, 0.25, phrase='drum', note=60, amp='ping',
+      env2=wt(F(18), 0.09), routes=[('e2', 'A', 'Timbre', 0.23)]),
+    P('Hat Groove', 'Hi-Hat', 0.50, 0.60, 0.24, note=60, env1=(0, 0.1, 0.9, 0.09),
+      lfo1=lfo(F(54), '8', bi=False, retrig=True), lfo2=lfo(F(50), '8', retrig=True),
+      routes=[('l1', 'A', 'Trigger', 1), ('l2', 'A', 'Morph', 0.18), ('l2', 'B', 'Timbre', 0.13)]),
 
     # VA + Filter: Harmonics = resonance/character, Timbre = cutoff, Morph = waveform + sub.
     P('Acid Bass', 'VA + Filter', 0.80, 0.20, 0.60, phrase='pluck', note=36, env1=(0.001, 0.3, 0.7, 0.08),
@@ -324,32 +300,111 @@ PRESETS = [
     P('Organ Ensemble', 'String Machine', chord('M'), 0.40, 0.85, env1=(0.01, 0.2, 1.0, 0.2), env1type='ar'),
     P('Swell Strings', 'String Machine', chord('5'), 0.30, 0.50, env1=(0.8, 1.0, 1.0, 2.0),
       env2=wt(F(18), 4, sus=50), routes=[('e2', 'A', 'Timbre', 0.4)]),
-    P('Vibrato Strings', 'String Machine', chord('OCT'), 0.65, 0.40, env1=(0.3, 1.0, 1.0, 1.5),
-      lfo1=lfo(HUMP, '3/2'), routes=[('l1', 'A', 'Pitch', VIB * 1.3)]),
+    P('Vibrato Strings', 'String Machine', chord('OCT'), 0.47, 0.26, out='split',
+      env1=(0.18, 1.0, 1.0, 1.2), env2=wt(F(4), 0.86), lfo1=lfo(TRI, '3/2'),
+      routes=[('e2', 'A', 'Morph', 0.41), ('l1', 'A', 'Pitch', VIB * 1.3)]),
 
-    # Chiptune: Harmonics = chord, Timbre = arpeggio / inversion, Morph = pulse width.
+    # Chiptune needs a trigger for each arp step. Its own decay is Plaits Env > Timbre.
     P('Chip Lead', 'Chiptune', chord('OCT'), 0.0, 0.30, note=60, env1=(0.002, 0.3, 0.8, 0.2),
       lfo1=lfo(HUMP, '1'), routes=[('l1', 'A', 'Pitch', VIB * 1.5)]),
-    P('Major Arp', 'Chiptune', chord('M'), 0.80, 0.40, env1=(0.002, 0.3, 0.9, 0.2)),
+    P('Major Arp', 'Chiptune', chord('M'), 0.09, 0.40, pe=(0, 0.6, 0),
+      lfo1=lfo(F(54), '8', bi=False, retrig=True), routes=[('l1', 'A', 'Trigger', 1)]),
     P('Chip Bass', 'Chiptune', chord('OCT'), 0.0, 0.50, phrase='pluck', note=36, env1=(0.001, 0.25, 0.5, 0.05)),
-    P('Chip Bell', 'Chiptune', chord('5'), 0.30, 0.20, phrase='pluck', amp='ping', lpg=(0.5, 0.8)),
-    P('Minor Arp PWM', 'Chiptune', chord('m'), 0.85, 0.30, env1=(0.002, 0.3, 0.9, 0.2), lfo1=lfo(TRI, '8'),
-      routes=[('l1', 'A', 'Morph', 0.2)]),
+    P('Chip Bell', 'Chiptune', chord('5'), 0.30, 0.20, phrase='pluck', amp='ping',
+      pe=(0, 0.72, 0), env2=wt(F(7), 0.12), routes=[('e2', 'A', 'Morph', 0.51)]),
+    P('Minor Arp PWM', 'Chiptune', chord('m'), 0.46, 0.30, pe=(0, 0.55, 0),
+      lfo1=lfo(TRI, '8'), lfo2=lfo(F(56), '8', bi=False, retrig=True),
+      routes=[('l1', 'A', 'Morph', 0.2), ('l2', 'A', 'Trigger', 1)]),
+    # Second session: one more voice per model.
+    P('Rubber Octave', 'Virtual Analog', 0.04, 0.22, 0.14, phrase='pluck', note=36,
+      env1=(0.002, 0.19, 0.42, 0.09), env2=wt(SAW_DN, 0.055),
+      routes=[('e2', 'A', 'Pitch', 0.5), ('e2', 'B', 'Timbre', 0.42)]),
+    P('Folded Reeds', 'Waveshaper', 0.16, 0.12, 0.74, note=55, out='split',
+      env1=(0.12, 0.3, 0.78, 0.24), lfo1=lfo(TRI, '6'), lfo2=lfo(HUMP, '3/2'),
+      routes=[('l1', 'A', 'Timbre', 0.11), ('l2', 'A', 'Pitch', VIB * 0.6)]),
+    P('Wire Tap', '2-Op FM', 0.27, 0.08, 0.02, phrase='pluck', note=60,
+      env1type='ad', env1=(0.001, 0.22, 0, 0.04), env2=wt(SAW_DN, 0.048),
+      routes=[('e2', 'A', 'Timbre', 0.78), ('e2', 'B', 'Morph', 0.37)]),
+    P('Mouth Harp', 'Formant', 0.19, 0.21, 0.68, note=41,
+      env1=(0.004, 0.18, 0.65, 0.09), lfo1=lfo(TRI, '3', retrig=True),
+      routes=[('l1', 'A', 'Morph', -0.26), ('l1', 'B', 'Timbre', 0.19)]),
+    P('Drawbar Pulse', 'Additive', 0.21, 0.34, 0.15, out='split',
+      env1type='adloop', env1=(0.018, 0.215, 0, 0.08), lfo1=lfo(TRI, '12'),
+      routes=[('e1', 'A', 'Timbre', 0.28), ('l1', 'A', 'Morph', 0.14)]),
+    P('Tape Choir', 'Wavetable', 0.09, 0.24, 0.61, out='split',
+      env1=(0.35, 0.9, 0.74, 1.2), lfo1=lfo(TRI, '24', x=3), lfo2=lfo(HUMP, '6'),
+      routes=[('l1', 'A', 'Morph', 0.23), ('l2', 'A', 'Pitch', VIB * 0.4)]),
+    P('Six Nine Keys', 'Chords', chord('69'), 0.17, 0.66, phrase='pluck', note=45,
+      env1=(0.006, 0.64, 0.24, 0.34), env2=wt(SAW_DN, 0.28),
+      routes=[('e2', 'A', 'Morph', -0.48)]),
+    P('Vowel Triplet', 'Speech', 0.22, 0.41, 0.49, lfo1=lfo(SQUARE, '3', retrig=True),
+      lfo2=lfo(TRI, '8'), routes=[('l1', 'A', 'Morph', 0.24), ('l2', 'A', 'Timbre', -0.21)]),
+    P('Bee Sting', 'Swarm', 0.08, 0.68, 0.32, phrase='pluck', note=55,
+      env1=(0.003, 0.23, 0.15, 0.1), env2=wt(SAW_DN, 0.18),
+      routes=[('e2', 'A', 'Harmonics', 0.51), ('e2', 'B', 'Morph', 0.59)]),
+    P('Steam Brake', 'Filtered Noise', 0.62, 0.16, 0.74, phrase='drum', note=55,
+      env1type='ad', env1=(0.035, 0.42, 0, 0.06), env2=wt(SAW_DN, 0.37),
+      routes=[('e2', 'A', 'Timbre', 0.72), ('e2', 'B', 'Morph', -0.34)]),
+    P('Loose Change', 'Particle', 0.72, 0.09, 0.76, phrase='pluck', note=67,
+      env1=(0.002, 0.46, 0.06, 0.13), env2=wt(SAW_DN, 0.21),
+      routes=[('e2', 'A', 'Timbre', 0.63)]),
+    P('Palm Mute', 'Inharm String', 0.22, 0.78, 0.34, phrase='pluck', note=40,
+      env1=(0, 0.12, 0.8, 0.055), env2=wt(SAW_DN, 0.038), routes=[('e2', 'A', 'Pitch', 0.024)]),
+    P('Clay Pot', 'Modal', 0.12, 0.27, 0.42, phrase='drum', note=52, amp='ping',
+      env2=wt(SAW_DN, 0.06), routes=[('e2', 'A', 'Pitch', 0.065)]),
+    P('Dust Kick', 'Bass Drum', 0.06, 0.12, 0.21, phrase='drum', note=34, amp='ping',
+      out='aux', env2=wt(SAW_DN, 0.035), routes=[('e2', 'A', 'Pitch', 0.29)]),
+    P('Disco Zap', 'Snare Drum', 0.19, 0.64, 0.52, phrase='drum', note=50, amp='ping',
+      out='aux', env2=wt(SAW_DN, 0.16), routes=[('e2', 'A', 'Pitch', 0.86)]),
+    P('Ride Bell', 'Hi-Hat', 0.04, 0.38, 0.83, phrase='drum', note=65, amp='ping',
+      out='aux', env2=wt(SAW_DN, 0.085), routes=[('e2', 'A', 'Timbre', 0.52)]),
+    P('Offbeat Dub', 'VA + Filter', 0.64, 0.29, 0.28, note=36,
+      env1=(0.01, 0.3, 0.87, 0.17), lfo1=lfo(TRI, '4', bi=False, retrig=True),
+      lfo2=lfo(TRI, '12'), routes=[('l1', 'A', 'Timbre', 0.37), ('l2', 'A', 'Morph', 0.16)]),
+    P('Phase Clav', 'Phase Dist', 0.12, 0.09, 0.81, phrase='pluck', note=55,
+      env1=(0.001, 0.15, 0.08, 0.07), env2=wt(SAW_DN, 0.095),
+      routes=[('e2', 'A', 'Timbre', 0.69), ('e2', 'B', 'Morph', -0.44)]),
+    P('Spiral Lead', '6-Op FM 1', dx(18), 0.58, 0.44, note=60,
+      env1=(0.014, 0.38, 0.86, 0.23), lfo1=lfo(HUMP, '3/2'), lfo2=lfo(TRI, '12'),
+      routes=[('l1', 'A', 'Pitch', VIB), ('l2', 'A', 'Timbre', 0.11)]),
+    P('Velvet Vibes', '6-Op FM 2', dx(18), 0.42, 0.61, phrase='pluck', note=60,
+      env1=(0.002, 1.3, 0.44, 0.8), lfo1=lfo(TRI, '2'),
+      routes=[('l1', 'A', 'Timbre', 0.11), ('l1', 'B', 'Pitch', VIB * 0.44)]),
+    P('Pipe Loft', '6-Op FM 3', dx(5), 0.36, 0.57, note=43,
+      env1=(0.18, 0.45, 0.94, 1.1), env2=wt(SAW_DN, 0.24),
+      routes=[('e2', 'A', 'Timbre', 0.22)]),
+    P('Tidal Lock', 'Wave Terrain', 0.84, 0.49, 0.46, out='split',
+      env1=(0.12, 0.7, 0.81, 0.9), lfo1=lfo(TRI, '6'), lfo2=lfo(HUMP, '8'),
+      routes=[('l1', 'A', 'Timbre', 0.32), ('l2', 'A', 'Morph', 0.29)]),
+    P('Disco Sus4', 'String Machine', chord('sus4'), 0.78, 0.21, phrase='pluck', note=53,
+      env1=(0.014, 0.22, 0.14, 0.12), env2=wt(SAW_DN, 0.17),
+      routes=[('e2', 'A', 'Morph', 0.44)]),
+    P('Coin Toss', 'Chiptune', chord('5'), 0.0, 0.18, phrase='pluck', note=72,
+      pe=(0, 0.68, 0), env2=wt(F(113), 0.16),
+      routes=[('e2', 'A', 'Pitch', 0.5), ('e2', 'B', 'Morph', 0.43)]),
 ]
 
 # ---------------------------------------------------------------------------------------
 def default_macros(p):
-    """Six performance macros: the oscillator's three controls, mod depth, envelope, LPG."""
-    lfo_amounts = [(f"{SRC[s]} Amount {sl}", 0.3) for s, sl, d, a in p.get('routes', []) if s in ('l1', 'l2')][:6]
-    env2_amounts = [(f"Env 2 Amount {sl}", 0.3) for s, sl, d, a in p.get('routes', []) if s == 'e2'][:2]
-    return [
+    """Core M1–5. Both banks get a patch-specific M6 at encoding time."""
+    lfo_amounts = [(f"{SRC[s]} Amount {sl}", 0.3) for s, sl, d, a in p.get('routes', [])
+                   if s in ('l1', 'l2') and d != 'Trigger']
+    env2_amounts = [(f"Env 2 Amount {sl}", 0.3) for s, sl, d, a in p.get('routes', []) if s == 'e2' and a != 0][:2]
+    macros = [
         ('Harmonics', True, [('Harmonics', 1.0)]),
         ('Timbre', True, [('Timbre', 1.0)]),
         ('Morph', True, [('Morph', 1.0)]),
         ('Mod Depth', True, lfo_amounts or [('Plaits Env > Timbre', 0.5)]),
         ('Envelope', True, [('Env 1 Attack', 0.3), ('Env 1 Release', 0.3)] + env2_amounts),
-        ('LPG', True, [('LPG Decay', 0.6), ('LPG Colour', 0.6)]),
     ]
+    # These models generate their own amplitude contours and bypass the LPG.
+    model = MODELS[p['model']]
+    if model in ('Inharm String', 'Modal', 'Bass Drum', 'Snare Drum', 'Hi-Hat', 'Chiptune') or model.startswith('6-Op'):
+        macros[4] = ('Contour', True, [('Plaits Env > Morph', .36)])
+    for source, _, dest, _ in p.get('routes', []):
+        if dest == 'Trigger' and source.startswith('l'):
+            macros[4] = ('Clock', True, [(f'{SRC[source]} Rate', .14)])
+    return macros
 
 def preset_values(p, ids):
     v = {}
@@ -422,32 +477,59 @@ def encode_patch(values, nparams, macros, ids):
         out += f_bytes(8, body)
     return out
 
-def decode_check(path):
+def f32(value):
+    return struct.unpack('<f', struct.pack('<f', value))[0]
+
+
+def apply_m6(base, modifiers, bounds, knob):
+    """Mirror the unipolar kAdd path in PatchImpl_perf.cpp, including float clock boundaries."""
+    turned = base.copy()
+    for i, amount in modifiers:
+        lo, hi, _ = bounds[i]
+        delta = f32(f32(f32(knob * f32(amount)) * (hi - lo)) / 100)
+        turned[i] = min(hi, max(lo, f32(f32(base[i]) + delta)))
+    return turned
+
+
+def decode_check(path, m6, ids):
     r = subprocess.run([DECODER, path], capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit(f'firmware decoder rejected {path}: {r.stderr}')
     params, macros, typ = {}, {}, None
+    modifiers = []
     for line in r.stdout.splitlines():
         f = line.split()
         if f[0] == 'type': typ = int(f[1])
         elif f[0] == 'param': params[int(f[1])] = float(f[3])
         elif f[0] == 'macro': macros[int(f[1])] = line
-    return typ, params, macros
+        elif f[0:2] == ['mod', '5']:
+            modifiers.append((int(f[3]), float(f[4])))
+    label, bipolar, mods = m6
+    assert not bipolar and macros[5] == f'macro 5 "{label}" 0 {len(mods)}', path
+    assert len(modifiers) == len(mods), path
+    for (i, amount), (param, expected) in zip(modifiers, mods):
+        assert i == ids[param] and -1 <= amount <= 1, (path, i, amount)
+        assert f32(amount) == f32(expected), path
+    return typ, params, macros, modifiers
 
 def main():
     os.makedirs(OUT, exist_ok=True); os.makedirs(AUDITION, exist_ok=True)
     tsv = os.path.join(BUILD, 'presets', 'params.tsv')
     subprocess.run([TOOL, 'dump-params', tsv], check=True, capture_output=True)
-    ids, nparams = {}, 0
+    ids, bounds = {}, {}
     for line in open(tsv):
-        i, name, *_ = line.rstrip('\n').split('\t')
-        ids[name] = int(i); nparams = max(nparams, int(i) + 1)
+        i, name, _, low, high, stepped = line.rstrip('\n').split('\t')
+        ids[name] = int(i)
+        bounds[int(i)] = (float(low), float(high), int(stepped))
+    nparams = len(ids)
 
-    names = [p['name'] for p in PRESETS]
+    presets = PRESETS + showcase()
+    names = [p['name'] for p in presets]
     assert len(names) == len(set(names)), 'duplicate preset names'
+    assert set(names) == TARGETS.keys(), set(names) ^ TARGETS.keys()
     per_model = {}
-    for p in PRESETS: per_model[p['model']] = per_model.get(p['model'], 0) + 1
-    assert all(per_model.get(m, 0) == 5 for m in range(len(MODELS))), per_model
+    for p in presets: per_model[p['model']] = per_model.get(p['model'], 0) + 1
+    assert all(per_model.get(m, 0) == 16 for m in range(len(MODELS))), per_model
 
     def build(p):
         folder = os.path.join(OUT, f"{p['model'] + 1:02d} {MODELS[p['model']]}")
@@ -455,70 +537,129 @@ def main():
         path = os.path.join(folder, p['name'] + '.patch')
         values = preset_values(p, ids)
         macros = p.get('macros') or default_macros(p)
-        open(path, 'wb').write(encode_patch(values, nparams, macros, ids))
-        typ, decoded, dmacros = decode_check(path)
+        assert len(macros) == 5, path
+        m6 = performance_macro(p['name'], values, ids, bounds)
+        open(path, 'wb').write(encode_patch(values, nparams, macros + [m6], ids))
+        typ, decoded, dmacros, modifiers = decode_check(path, m6, ids)
         assert typ == TYPE_ID and len(decoded) == nparams + 1, (path, typ, len(decoded))
+        assert decoded[nparams] == VOICE_SLEEP and len(dmacros) == 8, path
         for i in range(nparams):
-            f32 = lambda x: struct.pack('<f', x)  # compare as float32: %.9g round-trips float32 exactly
+            lo, hi, stepped = bounds[i]
+            assert lo <= decoded[i] <= hi and (not stepped or decoded[i].is_integer()), (path, i, decoded[i])
             assert f32(decoded[i]) == f32(values[i]), (path, i, decoded[i], values[i])
-        return path, decoded
+        return path, decoded, modifiers
 
-    def render(entries):
-        lst = os.path.join(BUILD, 'presets', 'render.txt')
+    def render(entries, transpose=0, manifest='render.txt'):
+        lst = os.path.join(BUILD, 'presets', manifest)
         with open(lst, 'w') as f:
             for p, decoded, wav in entries:
                 kv = ';'.join(f'{i}={decoded[i]!r}' for i in range(nparams))
-                f.write(f"{wav}\t{p['phrase']}\t{p['note']}\t{kv}\n")
+                f.write(f"{wav}\t{p['phrase']}\t{p['note'] + transpose}\t{kv}\n")
         r = subprocess.run([TOOL, 'render', lst], capture_output=True, text=True, check=True)
         stats = {}
         for line in r.stdout.splitlines():
             if line.startswith('STAT'):
                 _, wav, peak, rms, finite, asleep, dur = line.split('\t')
                 stats[wav] = dict(peak=float(peak), rms=float(rms), finite=finite == '1', asleep=asleep == '1', dur=float(dur))
+        for p, _, wav in entries:
+            assert stats[wav]['finite'] and stats[wav]['peak'] > 0.005, (p['name'], transpose, stats[wav])
         return stats
 
     # Pass 1: Volume 1, measure. Pass 2: Volume set for an even level, re-encode and re-render.
     TARGET_RMS, PEAK_CAP = 0.12, 0.7
     entries = []
-    for p in PRESETS:
-        path, decoded = build(p)
+    for p in presets:
+        path, decoded, _ = build(p)
         entries.append((p, decoded, os.path.join(AUDITION, os.path.basename(path)[:-6] + '.wav')))
+    # Resonators and noise transients can peak much higher off the preview note.
+    # Keep the centre phrase for loudness, but reserve headroom either side of it.
+    lower = render(entries, -12)
+    upper = render(entries, 12)
     s1 = render(entries)
     final = []
+    patches = []
+    turns = {50: [], 100: []}
+    for knob in turns:
+        os.makedirs(os.path.join(AUDITION, str(knob)), exist_ok=True)
     for p, decoded, wav in entries:
         st = s1[wav]
-        assert st['finite'] and st['peak'] > 0.005, (p['name'], st)
-        vol = TARGET_RMS / max(st['rms'], 1e-4)
-        vol = min(vol, PEAK_CAP / max(st['peak'], 1e-4), 2.0)
+        outer_peak = max(lower[wav]['peak'], upper[wav]['peak'])
+        vol = min(TARGET_RMS / max(st['rms'], 1e-4), PEAK_CAP / st['peak'], 0.85 / outer_peak, 2.0)
         p['volume'] = round(max(vol, 0.1), 3)
-        path, decoded = build(p)
+        path, decoded, modifiers = build(p)
+        patches.append(path)
         final.append((p, decoded, wav))
+        for knob, previews in turns.items():
+            turned = apply_m6(decoded, modifiers, bounds, knob)
+            previews.append((p, turned, os.path.join(AUDITION, str(knob), os.path.basename(wav))))
     s2 = render(final)
     rows, problems = [], []
     for p, decoded, wav in final:
         st = s2[wav]
-        if not st['finite'] or st['peak'] > 0.95 or st['peak'] < 0.02: problems.append((p['name'], st))
+        clocked = any(src.startswith('l') and dest == 'Trigger' for src, _, dest, _ in p.get('routes', []))
+        if not 0.02 <= st['peak'] <= 0.95 or (clocked and not st['asleep']):
+            problems.append((p['name'], st))
         rows.append((p, st, wav))
+    for knob, previews in turns.items():
+        stats = render(previews, manifest=f'm6-{knob}.txt')
+        for p, _, wav in previews:
+            st = stats[wav]
+            if not .015 <= st['peak'] <= .95 or not .012 <= st['rms'] <= .22:
+                problems.append((p['name'], knob, st))
+            if any(d == 'Trigger' for _, _, d, _ in p.get('routes', [])) and not st['asleep']:
+                problems.append((p['name'], knob, 'still active'))
+    for base, half, full in zip(final, *turns.values()):
+        for a, b in ((base, half), (base, full), (half, full)):
+            if filecmp.cmp(a[2], b[2], shallow=False):
+                problems.append((a[0]['name'], 'identical M6 renders', a[2], b[2]))
     # Listening page.
     with open(os.path.join(BUILD, 'presets', 'index.html'), 'w') as h:
-        h.write('<!doctype html><meta charset=utf-8><title>Macro Osc presets</title>'
+        h.write('<!doctype html><html lang=en><meta charset=utf-8><title>Macro Osc presets</title>'
                 '<style>body{font:14px system-ui;margin:2em;max-width:1100px}h2{margin-top:1.5em}'
-                'td{padding:2px 10px}audio{height:28px}</style><h1>Macro Osc presets</h1>')
+                'td{padding:3px 6px}button{min-width:52px;padding:6px;cursor:pointer}'
+                'header{position:sticky;top:0;background:white;padding:8px 0;display:flex;gap:1em;align-items:center}'
+                'audio{height:36px}</style><h1>Macro Osc presets</h1>'
+                '<p>Choose a percentage to compare the same phrase at different M6 settings.</p>'
+                '<header><audio controls aria-label="Preset preview"></audio>'
+                '<output>Choose a preset</output></header>')
         cur = None
-        for p, st, wav in rows:
+        core_names = {p['name'] for p in PRESETS}
+        for p, st, wav in sorted(rows, key=lambda row: row[0]['model']):
             if p['model'] != cur:
                 if cur is not None: h.write('</table>')
                 cur = p['model']; h.write(f"<h2>{cur + 1:02d} {html.escape(MODELS[cur])}</h2><table>")
+                h.write('<tr><th>Bank</th><th>Preset</th><th>M6</th><th>0%</th><th>50%</th><th>100%</th><th>Base</th><th>Routing</th></tr>')
             routes = ', '.join(f"{SRC[s]}&rarr;{d} {a:+.2f}" for s, sl, d, a in p.get('routes', [])) or '&ndash;'
-            h.write(f"<tr><td><b>{html.escape(p['name'])}</b></td><td><audio controls preload=none src='audition/{html.escape(os.path.basename(wav))}'></audio></td>"
+            bank = 'Core' if p['name'] in core_names else 'Showcase'
+            name = html.escape(p['name'])
+            players = ''.join(f"<td><button aria-label='{name} M6 {k}%' "
+                              f"data-src='audition/{str(k) + '/' if k else ''}{name}.wav'>{k}%</button></td>"
+                              for k in (0, *turns))
+            h.write(f"<tr><td>{bank}</td><td><b>{name}</b></td><td>{TARGETS[p['name']][0]}</td>{players}"
                     f"<td>vol {p['volume']:.2f}, peak {st['peak']:.2f}</td><td>{routes}</td></tr>")
-        h.write('</table>')
+        h.write("""</table><script>
+const player = document.querySelector('audio');
+const statusLine = document.querySelector('output');
+document.addEventListener('click', event => {
+    const button = event.target.closest('button[data-src]');
+    if (!button) return;
+    player.src = button.dataset.src;
+    statusLine.textContent = button.getAttribute('aria-label');
+    player.play().catch(error => {
+        if (error.name !== 'AbortError') statusLine.textContent = 'Could not play ' + button.dataset.src;
+    });
+});
+</script></html>""")
     print(f"{len(rows)} presets in {OUT}")
     print(f"level: rms {min(r[1]['rms'] for r in rows):.3f}-{max(r[1]['rms'] for r in rows):.3f}, "
           f"peak {min(r[1]['peak'] for r in rows):.3f}-{max(r[1]['peak'] for r in rows):.3f}")
     if problems:
-        for n, st in problems: print('PROBLEM', n, st)
+        for problem in problems: print('PROBLEM', *problem)
         sys.exit(1)
+    archive = os.path.join(BUILD, 'presets', f'MACRO-{len(rows)}.zip')
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bank:
+        for path in sorted(patches):
+            bank.write(path, os.path.relpath(path, os.path.dirname(OUT)))
 
 if __name__ == '__main__':
     main()
