@@ -101,9 +101,33 @@ HOST_CXX   ?= clang++
 HOST_FLAGS := -std=c++20 -O2 -DTEST -DPRODUCT=WAVE -DPRODUCT_WAVE -DTINY_OPTIONAL_x64 \
               '-D_GLIBCXX_THROW_OR_ABORT(x)=throw x' $(PLAITS_DEFS) -I$(MI) $(SDK_INCLUDES)
 
-$(BUILD)/host/macro_host_test: $(ROOT)/host-test/host_test.cpp $(ROOT)/engines/macro_osc.cpp $(MI_SRCS) $(MI_HDRS) $(ROOT)/Makefile
+# The plugin and Plaits compiled once for the host; the tests and the preset tool link against it.
+ENGINE_HDRS := $(wildcard $(ROOT)/engines/*.h) $(ROOT)/third_party/polyend/wt_envelopes.h
+HOST_MI_OBJS := $(patsubst $(MI)/%.cc,$(BUILD)/host/mi/%.o,$(MI_SRCS))
+
+$(BUILD)/host/mi/%.o: $(MI)/%.cc $(MI_HDRS) $(ROOT)/Makefile
 	@mkdir -p $(dir $@)
-	$(HOST_CXX) $(HOST_FLAGS) -w $(ROOT)/host-test/host_test.cpp $(ROOT)/engines/macro_osc.cpp $(MI_SRCS) -o $@
+	$(HOST_CXX) $(HOST_FLAGS) -w -c $< -o $@
+
+$(BUILD)/host/macro_osc.o: $(ROOT)/engines/macro_osc.cpp $(ENGINE_HDRS) $(MI_HDRS) $(ROOT)/Makefile
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) $(HOST_FLAGS) -w -c $< -o $@
+
+HOST_PLUGIN := $(BUILD)/host/macro_osc.o $(HOST_MI_OBJS)
+
+$(BUILD)/host/host_test.o: $(ROOT)/host-test/host_test.cpp $(ROOT)/host-test/harness.h $(ROOT)/Makefile
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) $(HOST_FLAGS) -w -c $< -o $@
+
+$(BUILD)/host/macro_host_test: $(BUILD)/host/host_test.o $(HOST_PLUGIN)
+	$(HOST_CXX) $^ -o $@
+
+# Breaks the engine one way at a time and confirms the tests notice (see tools/mutate.py).
+mutate: $(BUILD)/host/host_test.o $(HOST_MI_OBJS)
+	MUTATE_FLAGS="$(HOST_FLAGS)" $(PYTHON) $(ROOT)/tools/mutate.py $(BUILD)/host/host_test.o $(HOST_MI_OBJS)
+
+$(BUILD)/host/macro_tool: $(ROOT)/tools/macro_tool.cpp $(ROOT)/host-test/harness.h $(HOST_PLUGIN)
+	$(HOST_CXX) $(HOST_FLAGS) -w -I$(ROOT)/host-test $< $(HOST_PLUGIN) -o $@
 
 host-test: $(BUILD)/host/macro_host_test
 	cd $(BUILD)/host && ./macro_host_test
@@ -140,7 +164,7 @@ $(BUILD)/host/patch_decode: $(ROOT)/tools/patch_decode.c
 	clang -std=c11 -O1 -w -I$(NANOPB) -I$(CE)/synth -I$(CE)/synth/source $< $(NANOPB)/pb_decode.c $(NANOPB)/pb_common.c \
 		$(CE)/synth/source/patch/Patch.pb.c $(CE)/synth/source/sequencer/Sequence.pb.c -o $@
 
-presets: $(BUILD)/host/macro_host_test $(BUILD)/host/patch_decode
+presets: $(BUILD)/host/macro_tool $(BUILD)/host/patch_decode
 	rm -rf $(BUILD)/presets
 	$(PYTHON) $(ROOT)/tools/presets.py
 
@@ -162,4 +186,4 @@ install:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all host-test probe parity check presets install clean
+.PHONY: all host-test probe parity check mutate presets install clean

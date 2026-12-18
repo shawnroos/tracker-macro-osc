@@ -188,6 +188,15 @@ inline void initFactory()
     g_factoryReady = true;
 }
 
+// Builds the shapes on first use (cheap to call again).
+inline void ensureFactory()
+{
+    if (!g_factoryReady)
+    {
+        initFactory();
+    }
+}
+
 // Loads one .wav into user slot `slot` (0..127) with the firmware's rules. Returns true if loaded.
 inline bool loadUserSlot(const PsynHostApi* host, const char* path, int slot)
 {
