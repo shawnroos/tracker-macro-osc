@@ -153,6 +153,10 @@ install:
 	cmp $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn" && echo "Installed and verified $(SD)/System/Synths/MACRO.psyn"
 	mkdir -p "$(SD)/System/Synths/Patches/MACRO"
 	rsync -r --delete --exclude '._*' $(BUILD)/presets/MACRO/ "$(SD)/System/Synths/Patches/MACRO/"
+	# macOS writes ._<name> AppleDouble files on FAT; the Tracker would list them as patches.
+	dot_clean -m "$(SD)/System/Synths" || true
+	find "$(SD)/System/Synths/Patches/MACRO" -name '._*' -delete
+	@test "$$(find "$(SD)/System/Synths/Patches/MACRO" -name '._*' | wc -l | tr -d ' ')" = 0 || { echo "AppleDouble files remain on the card"; exit 1; }
 	diff -r -x '._*' $(BUILD)/presets/MACRO "$(SD)/System/Synths/Patches/MACRO" && echo "Installed and verified $$(find $(BUILD)/presets/MACRO -name '*.patch' | wc -l | tr -d ' ') presets"
 
 clean:
