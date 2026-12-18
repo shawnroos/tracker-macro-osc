@@ -1,0 +1,113 @@
+# Macro Osc (.psyn) for Polyend Tracker Community Edition.
+#
+#   make              build build/MACRO.psyn  (needs Arm GNU 10.3; GCC 15 breaks the SDK bridge)
+#   make host-test    build + run the native macOS harness (renders WAVs to build/host/)
+#   make probe        native tuning probe for all 24 models at 44.1 kHz
+#   make install      copy MACRO.psyn to the mounted Tracker SD card
+#
+# Override paths with CE=<tracker-ce checkout> TOOLCHAIN=<prefix> SD=<mount point>.
+
+ROOT       := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+CE         ?= $(ROOT)/vendor/tracker-ce
+TOOLCHAIN  ?= $(ROOT)/vendor/agt-10.3/bin/arm-none-eabi-
+SD         ?= /Volumes/TRACKER_P
+BUILD      := $(ROOT)/build
+MI         := $(ROOT)/third_party/mi
+SDK        := $(CE)/synth-plugin-sdk
+
+CXX        := $(TOOLCHAIN)g++
+SIZE       := $(TOOLCHAIN)size
+PYTHON     ?= python3
+
+PLAITS_DEFS := -DPLAITS_SAMPLE_RATE=44100.0f -DPLAITS_SAMPLE_RATE_IS_EXACT
+
+SDK_INCLUDES := -I$(SDK)/include -I$(CE)/synth/include -I$(CE)/synth/config \
+                -I$(CE)/util/include -I$(CE)/util/3rdparty \
+                -I$(CE)/thirdparty/boost/include -I$(CE)/thirdparty/enum_util/include
+
+# Same code-generation flags as synth-plugin-sdk/Makefile (v1.1.1).
+ARCH_FLAGS := -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16 \
+              -mfp16-format=ieee -mword-relocations
+COMMON     := -std=gnu++20 -includecstdint -felide-constructors -Wno-psabi \
+              -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics \
+              -fcheck-new -fno-builtin -fno-common \
+              -ffunction-sections -fdata-sections -ffreestanding \
+              -fsingle-precision-constant -ffast-math -O3 -DNDEBUG \
+              $(ARCH_FLAGS) -DPRODUCT=WAVE -DPRODUCT_WAVE $(PLAITS_DEFS)
+
+# gnu++20, not c++20: newlib only defines M_PI (used throughout Plaits) outside strict ANSI.
+# Plaits headers are -isystem for the engine so their warnings do not bury ours.
+ENGINE_FLAGS := $(COMMON) -Wall -Wextra -isystem $(MI) $(SDK_INCLUDES)
+MI_FLAGS     := $(COMMON) -I$(MI) -w
+
+LDFLAGS    := -nostartfiles --specs=nano.specs -T$(SDK)/tools/psyn.ld \
+              -Wl,--gc-sections -Wl,--emit-relocs \
+              -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc \
+              -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_calloc_r \
+              -Wl,-Map=$(BUILD)/MACRO.map
+
+MI_SRCS    := $(shell find $(MI) -name '*.cc' | sort)
+MI_OBJS    := $(patsubst $(MI)/%.cc,$(BUILD)/arm/mi/%.o,$(MI_SRCS))
+ENGINE_OBJ := $(BUILD)/arm/macro_osc.o
+
+all: $(BUILD)/MACRO.psyn
+
+$(BUILD)/arm/mi/%.o: $(MI)/%.cc
+	@mkdir -p $(dir $@)
+	$(CXX) $(MI_FLAGS) -c $< -o $@
+
+$(ENGINE_OBJ): $(ROOT)/engines/macro_osc.cpp $(SDK)/include/psyn/psyn_cpp_bridge.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(ENGINE_FLAGS) -c $< -o $@
+
+# The engine object goes first so .text.psyn_plugin_entry sits at the image start.
+$(BUILD)/MACRO.elf: $(ENGINE_OBJ) $(MI_OBJS) $(SDK)/tools/psyn.ld
+	$(CXX) $(ARCH_FLAGS) $(ENGINE_OBJ) $(MI_OBJS) $(LDFLAGS) -o $@
+	$(SIZE) $@
+
+$(BUILD)/MACRO.psyn: $(BUILD)/MACRO.elf $(SDK)/tools/psyn_builder.py
+	$(PYTHON) $(SDK)/tools/psyn_builder.py \
+		--elf $< \
+		--out $@ \
+		--code-name "MACRO" \
+		--display-name "Macro Osc" \
+		--patch-folder "MACRO" \
+		--type-id-wave 0 \
+		--type-id-play-tracker 0 \
+		--default-voices 4 \
+		--max-voices 8 \
+		--output-channels 2 \
+		--renders-aux 0 \
+		--has-sample-slots 0 \
+		--supports-idle-sleep 1 \
+		--has-voice-tick-idle 0 \
+		--has-randomize-patch 1
+
+# ---- Native macOS harness ----------------------------------------------------
+HOST_CXX   ?= clang++
+HOST_FLAGS := -std=c++20 -O2 -DTEST -DPRODUCT=WAVE -DPRODUCT_WAVE -DTINY_OPTIONAL_x64 \
+              '-D_GLIBCXX_THROW_OR_ABORT(x)=throw x' $(PLAITS_DEFS) -I$(MI) $(SDK_INCLUDES)
+
+$(BUILD)/host/macro_host_test: $(ROOT)/host-test/host_test.cpp $(ROOT)/engines/macro_osc.cpp $(MI_SRCS)
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) $(HOST_FLAGS) -w $(ROOT)/host-test/host_test.cpp $(ROOT)/engines/macro_osc.cpp $(MI_SRCS) -o $@
+
+host-test: $(BUILD)/host/macro_host_test
+	cd $(BUILD)/host && ./macro_host_test
+
+$(BUILD)/host/tuning_probe: $(ROOT)/host-test/tuning_probe.cpp $(MI_SRCS)
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) -std=c++17 -O2 -DTEST $(PLAITS_DEFS) -I$(MI) -w $^ -o $@
+
+probe: $(BUILD)/host/tuning_probe
+	$(BUILD)/host/tuning_probe
+
+install: $(BUILD)/MACRO.psyn
+	@test -d "$(SD)/System/Synths" || { echo "No $(SD)/System/Synths - is the Tracker SD card mounted?"; exit 1; }
+	/bin/cp -X $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn"
+	cmp $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn" && echo "Installed and verified $(SD)/System/Synths/MACRO.psyn"
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all host-test probe install clean

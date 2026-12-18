@@ -1,0 +1,376 @@
+// Macro Osc host test harness: runs the .psyn engine natively on macOS through
+// the same C plugin ABI (PsynPluginApi) the Tracker firmware uses, with a fake host.
+// Exits non-zero on any failed check. Writes WAVs to ./models/ and ./demo.wav.
+
+#include "psyn/psyn_plugin.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <sys/stat.h>
+#include <vector>
+
+static constexpr int kSampleRate = 44100;
+static constexpr int kBlock = 128;
+
+// ---------------------------------------------------------------- fake host --
+struct ParamInfo
+{
+    std::string name;
+    float def = 0, min = 0, max = 0;
+    bool isEnum = false;
+};
+static std::map<int, ParamInfo> g_paramInfo;
+static std::map<int, float> g_patchValues; // the "host patch"
+static int g_failures = 0;
+
+#define CHECK(cond, ...)                                                                   \
+    do                                                                                     \
+    {                                                                                      \
+        if (!(cond))                                                                       \
+        {                                                                                  \
+            ++g_failures;                                                                  \
+            std::printf("  FAIL: ");                                                       \
+            std::printf(__VA_ARGS__);                                                      \
+            std::printf("\n");                                                             \
+        }                                                                                  \
+    } while (0)
+
+static void* host_slot_alloc(size_t size, size_t align)
+{
+    void* p = nullptr;
+    if (posix_memalign(&p, std::max<size_t>(align, sizeof(void*)), size) != 0) return nullptr;
+    return p;
+}
+static void host_slot_free(void* p) { free(p); }
+static bool host_get_param(const void*, int id, float* out)
+{
+    auto it = g_patchValues.find(id);
+    if (it == g_patchValues.end()) return false;
+    *out = it->second;
+    return true;
+}
+static void host_set_param(void*, int id, bool has, float v, int)
+{
+    if (has) g_patchValues[id] = v;
+}
+static bool host_get_sample(const void*, int, PsynSampleData*) { return false; }
+static void host_meta_set_info(void*, int, bool, bool, int) {}
+static void host_meta_set_param_count(void*, int) {}
+static void host_meta_set_param(void*, int id, const PsynParamDesc* d)
+{
+    g_paramInfo[id] = { d->display_name ? d->display_name : "?", d->default_value, d->min_value,
+                        d->max_value, d->is_enum != 0 };
+}
+static void host_meta_add_sample_slot(void*, const PsynSampleSlotDesc*) {}
+static void host_meta_add_flat_section(void*, const char*, const char*, const PsynLayoutElement*, int) {}
+static int host_meta_add_33_section(void*, const char*, const char*, const PsynLayoutElement*, int) { return 0; }
+static void host_meta_add_33_subsection(void*, int, const char*, const PsynLayoutElement*, int) {}
+static void host_meta_set_default_macro(void*, int, const PsynMacroDesc*) {}
+static int32_t host_read_file(const char*, void*, uint32_t) { return -1; }
+static int32_t host_write_file(const char*, const void*, uint32_t) { return -1; }
+static bool host_load_wav_file(const char*, int16_t**, uint32_t*, uint8_t*, uint32_t*) { return false; }
+static void host_free_wav_file(int16_t*) {}
+
+// ------------------------------------------------------------------ helpers --
+static bool writeWav(const std::string& path, const std::vector<float>& l, const std::vector<float>& r)
+{
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const uint32_t n = static_cast<uint32_t>(l.size());
+    const uint32_t dataBytes = n * 4;
+    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f); u32(36 + dataBytes); std::fwrite("WAVEfmt ", 1, 8, f);
+    u32(16); u16(1); u16(2); u32(kSampleRate); u32(kSampleRate * 4); u16(4); u16(16);
+    std::fwrite("data", 1, 4, f); u32(dataBytes);
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        int16_t a = static_cast<int16_t>(std::lround(std::clamp(l[i], -1.f, 1.f) * 32767.f));
+        int16_t b = static_cast<int16_t>(std::lround(std::clamp(r[i], -1.f, 1.f) * 32767.f));
+        std::fwrite(&a, 2, 1, f); std::fwrite(&b, 2, 1, f);
+    }
+    std::fclose(f);
+    return true;
+}
+
+static float estimatePitch(const float* x, int len, float sr)
+{
+    const int minLag = static_cast<int>(sr / 2000.0f), maxLag = static_cast<int>(sr / 40.0f);
+    const int n = len - maxLag - 2;
+    if (n <= 0) return 0.0f;
+    std::vector<double> r(maxLag + 2, 0.0);
+    double e0 = 0;
+    for (int i = 0; i < n; ++i) e0 += double(x[i]) * x[i];
+    double best = 0;
+    for (int lag = minLag; lag <= maxLag + 1; ++lag)
+    {
+        double acc = 0, e1 = 0;
+        for (int i = 0; i < n; ++i) { acc += double(x[i]) * x[i + lag]; e1 += double(x[i + lag]) * x[i + lag]; }
+        r[lag] = (e0 > 0 && e1 > 0) ? acc / std::sqrt(e0 * e1) : 0;
+        if (lag <= maxLag) best = std::max(best, r[lag]);
+    }
+    for (int lag = minLag + 1; lag <= maxLag; ++lag)
+    {
+        if (r[lag] > r[lag - 1] && r[lag] >= r[lag + 1] && r[lag] > 0.8 * best)
+        {
+            const double a = r[lag - 1], b = r[lag], c = r[lag + 1], d = a - 2 * b + c;
+            return static_cast<float>(sr / (lag + (d != 0 ? 0.5 * (a - c) / d : 0)));
+        }
+    }
+    return 0.0f;
+}
+
+static float rms(const std::vector<float>& x, size_t a, size_t b)
+{
+    double s = 0;
+    for (size_t i = a; i < b && i < x.size(); ++i) s += double(x[i]) * x[i];
+    return static_cast<float>(std::sqrt(s / std::max<size_t>(1, b - a)));
+}
+
+// ------------------------------------------------------------------- driver --
+extern "C" const PsynPluginApi* psyn_plugin_entry(const PsynHostApi* host);
+
+struct Rig
+{
+    const PsynPluginApi* api;
+    void* voice;
+    PsynVoiceContext ctx{ .tempo = 120.f, .pitchbend_range_semitones = 2.f };
+    std::vector<float> L, R;
+
+    int id(const char* name) const
+    {
+        for (auto& [k, v] : g_paramInfo) if (v.name == name) return k;
+        std::printf("  FAIL: no param named %s\n", name);
+        ++g_failures;
+        return -1;
+    }
+    void set(const char* name, float v)
+    {
+        const int i = id(name);
+        if (i < 0) return;
+        g_patchValues[i] = v;
+        api->voice_on_param_change(voice, i, true, v);
+    }
+    void resetToDefaults()
+    {
+        for (auto& [k, v] : g_paramInfo) { g_patchValues[k] = v.def; api->voice_on_param_change(voice, k, true, v.def); }
+    }
+    void midi(uint8_t type, uint8_t note, uint8_t vel = 100)
+    {
+        PsynMidiEvent ev{};
+        ev.type = type; ev.data1 = note; ev.data2 = vel;
+        api->voice_on_midi_event(voice, &ctx, &ev);
+    }
+    void render(float seconds, std::vector<int>* activity = nullptr)
+    {
+        const int blocks = static_cast<int>(seconds * kSampleRate / kBlock);
+        float bl[kBlock], br[kBlock];
+        for (int b = 0; b < blocks; ++b)
+        {
+            api->voice_render_audio(voice, &ctx, bl, br, nullptr, 0);
+            L.insert(L.end(), bl, bl + kBlock);
+            R.insert(R.end(), br, br + kBlock);
+            if (activity) activity->push_back(api->voice_is_active(voice) ? 1 : 0);
+        }
+    }
+};
+
+int main()
+{
+    mkdir("models", 0755);
+
+    PsynHostApi host{};
+    host.api_version = PSYN_API_VERSION;
+    host.sample_rate = kSampleRate;
+    host.block_size = kBlock;
+    host.slot_alloc = host_slot_alloc;
+    host.slot_free = host_slot_free;
+    host.patch_get_param_value = host_get_param;
+    host.patch_get_param_final_value = host_get_param;
+    host.patch_set_param_value = host_set_param;
+    host.patch_get_sample = host_get_sample;
+    host.meta_set_info = host_meta_set_info;
+    host.meta_set_param_count = host_meta_set_param_count;
+    host.meta_set_param = host_meta_set_param;
+    host.meta_add_sample_slot = host_meta_add_sample_slot;
+    host.meta_add_flat_section = host_meta_add_flat_section;
+    host.meta_add_33_section = host_meta_add_33_section;
+    host.meta_add_33_subsection = host_meta_add_33_subsection;
+    host.meta_set_default_macro = host_meta_set_default_macro;
+    host.read_file = host_read_file;
+    host.write_file = host_write_file;
+    host.load_wav_file = host_load_wav_file;
+    host.free_wav_file = host_free_wav_file;
+
+    const PsynPluginApi* api = psyn_plugin_entry(&host);
+    if (!api) { std::printf("FAIL: plugin entry returned null\n"); return 1; }
+
+    // T1 metadata ---------------------------------------------------------------
+    std::printf("[T1] metadata\n");
+    int dummyPatch = 0;
+    api->create_metadata(&dummyPatch, &dummyPatch);
+    CHECK(g_paramInfo.size() == 18, "expected 18 params, got %zu", g_paramInfo.size());
+    for (auto& [k, v] : g_paramInfo)
+    {
+        std::printf("  %2d %-14s def=%-7g range=[%g, %g]%s\n", k, v.name.c_str(), v.def, v.min, v.max, v.isEnum ? " enum" : "");
+        CHECK(v.def >= v.min && v.def <= v.max, "%s default outside range", v.name.c_str());
+    }
+    char buf[64];
+    const int modelId = [&] { for (auto& [k, v] : g_paramInfo) if (v.name == "Model") return k; return -1; }();
+    std::vector<std::string> modelNames;
+    for (int m = 0; m < 24; ++m)
+    {
+        api->format_param(&dummyPatch, modelId, static_cast<float>(m), buf, sizeof buf);
+        modelNames.push_back(buf);
+    }
+
+    Rig rig{ api, api->create_voice(0) };
+    CHECK(rig.voice != nullptr, "create_voice returned null");
+    if (!rig.voice) return 1;
+    api->voice_set_patch(rig.voice, &dummyPatch);
+    rig.resetToDefaults();
+
+    // T2 every model, gate mode ----------------------------------------------------
+    std::printf("[T2] all 24 models, LPG Gate, A3 = 220 Hz\n");
+    // Menu indices of models with a clean, stable fundamental at default settings.
+    const std::vector<int> cleanPitch = { 0, 1, 3, 4, 5, 16, 17, 21 };
+    std::vector<float> demoL, demoR;
+    for (int m = 0; m < 24; ++m)
+    {
+        rig.L.clear(); rig.R.clear();
+        rig.resetToDefaults();
+        rig.set("Model", static_cast<float>(m));
+        rig.midi(PSYN_MIDI_NOTE_ON, 57);
+        rig.render(0.6f);
+        rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+        std::vector<int> act;
+        rig.render(1.5f, &act);
+
+        bool finite = true;
+        float peak = 0;
+        for (float s : rig.L) { finite &= std::isfinite(s); peak = std::max(peak, std::fabs(s)); }
+        const int sleptAtBlock = static_cast<int>(std::find(act.begin(), act.end(), 0) - act.begin());
+        const float sleptAfterRelease = sleptAtBlock * kBlock / float(kSampleRate);
+        float f0 = 0, cents = NAN;
+        const bool isClean = std::find(cleanPitch.begin(), cleanPitch.end(), m) != cleanPitch.end();
+        if (isClean)
+        {
+            const int a = static_cast<int>(0.1f * kSampleRate), len = static_cast<int>(0.35f * kSampleRate);
+            f0 = estimatePitch(rig.L.data() + a, len, kSampleRate);
+            cents = f0 > 0 ? 1200.f * std::log2(f0 / 220.f) : NAN;
+        }
+        std::printf("  %2d %-15s peak=%.3f %s sleeps %.2fs after release%s",
+                    m, modelNames[m].c_str(), peak, finite ? "finite" : "NaN!",
+                    sleptAfterRelease, sleptAtBlock >= static_cast<int>(act.size()) ? " (NEVER)" : "");
+        if (isClean) std::printf("  f0=%.2f Hz (%+.2f c)", f0, cents);
+        std::printf("\n");
+        CHECK(finite, "model %d produced non-finite samples", m);
+        CHECK(peak > 0.02f, "model %d is silent (peak %.4f)", m, peak);
+        CHECK(peak < 1.5f, "model %d clips hard (peak %.3f)", m, peak);
+        CHECK(sleptAtBlock < static_cast<int>(act.size()), "model %d never went idle after release", m);
+        if (isClean) CHECK(std::isfinite(cents) && std::fabs(cents) < 3.0f, "model %d tuning %.2f c", m, cents);
+
+        std::string file = modelNames[m];
+        for (char& c : file) if (c == ' ' || c == '/' || c == '+') c = '_';
+        char path[160];
+        std::snprintf(path, sizeof path, "models/%02d_%s.wav", m, file.c_str());
+        CHECK(writeWav(path, rig.L, rig.R), "could not write %s", path);
+        const size_t keep = static_cast<size_t>(1.0f * kSampleRate);
+        demoL.insert(demoL.end(), rig.L.begin(), rig.L.begin() + std::min(keep, rig.L.size()));
+        demoR.insert(demoR.end(), rig.R.begin(), rig.R.begin() + std::min(keep, rig.R.size()));
+    }
+    writeWav("demo.wav", demoL, demoR);
+
+    // T3 ping mode sleeps while held -------------------------------------------------
+    std::printf("[T3] LPG Ping decays and sleeps while the key is still held\n");
+    rig.resetToDefaults();
+    rig.set("Amp Mode", 1);
+    rig.set("LPG Decay", 0.3f);
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    std::vector<int> act;
+    rig.render(3.0f, &act);
+    const int slept = static_cast<int>(std::find(act.begin(), act.end(), 0) - act.begin());
+    std::printf("  went idle after %.2fs (key held)\n", slept * kBlock / float(kSampleRate));
+    CHECK(slept < static_cast<int>(act.size()), "ping voice never went idle");
+    CHECK(rms(rig.L, 0, 4410) > 10 * rms(rig.L, rig.L.size() - 4410, rig.L.size()), "ping did not decay");
+
+    // T4 sleeping voice is silent; retrigger re-strikes ------------------------------
+    std::printf("[T4] silent while idle; repeated note re-strikes\n");
+    float idleBuf[kBlock], idleBufR[kBlock];
+    api->voice_render_audio(rig.voice, &rig.ctx, idleBuf, idleBufR, nullptr, 0);
+    float idlePeak = 0;
+    for (float s : idleBuf) idlePeak = std::max(idlePeak, std::fabs(s));
+    CHECK(idlePeak == 0.0f, "idle voice output %.6f", idlePeak);
+    // Same note again while still held: must strike again.
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    rig.render(0.3f);
+    const float strike2 = rms(rig.L, 0, rig.L.size());
+    std::printf("  re-strike RMS %.4f\n", strike2);
+    CHECK(strike2 > 0.01f, "repeated note-on did not re-strike");
+    // Two quick notes on one voice in ping mode, the second 250 ms in.
+    rig.L.clear(); rig.R.clear();
+    rig.set("LPG Decay", 0.15f);
+    rig.midi(PSYN_MIDI_NOTE_ON, 60);
+    rig.render(0.25f);
+    rig.midi(PSYN_MIDI_NOTE_ON, 64);
+    rig.render(0.25f);
+    const size_t at = static_cast<size_t>(0.25f * kSampleRate);
+    const float before = rms(rig.L, at - 2205, at), after = rms(rig.L, at + 441, at + 2646);
+    std::printf("  RMS before 2nd note %.4f, after %.4f\n", before, after);
+    CHECK(after > 0.02f && after > 2.0f * before, "second note did not re-strike the LPG");
+    rig.midi(PSYN_MIDI_NOTE_OFF, 64);
+    rig.midi(PSYN_MIDI_NOTE_OFF, 60);
+
+    // T5 randomizer stays in range ---------------------------------------------------
+    std::printf("[T5] randomizer stays inside each parameter's range\n");
+    if (api->randomize_patch)
+    {
+        for (uint32_t seed = 1; seed <= 200; ++seed)
+        {
+            g_patchValues.clear();
+            api->randomize_patch(&dummyPatch, seed);
+            for (auto& [k, v] : g_patchValues)
+            {
+                const auto& info = g_paramInfo[k];
+                CHECK(v >= info.min - 1e-4f && v <= info.max + 1e-4f, "seed %u: %s=%g outside [%g,%g]",
+                      seed, info.name.c_str(), v, info.min, info.max);
+            }
+        }
+    }
+    else
+    {
+        CHECK(false, "randomize_patch not exported");
+    }
+
+    // T6 relative CPU cost (host machine, not the Tracker) -------------------------
+    std::printf("[T6] render cost per 128-sample block on this Mac (relative only)\n");
+    for (int m = 0; m < 24; ++m)
+    {
+        rig.resetToDefaults();
+        rig.set("Model", static_cast<float>(m));
+        rig.midi(PSYN_MIDI_NOTE_ON, 57);
+        float bl[kBlock], br[kBlock];
+        for (int b = 0; b < 50; ++b) api->voice_render_audio(rig.voice, &rig.ctx, bl, br, nullptr, 0);
+        const int n = 2000;
+        auto t0 = std::chrono::steady_clock::now();
+        for (int b = 0; b < n; ++b) api->voice_render_audio(rig.voice, &rig.ctx, bl, br, nullptr, 0);
+        auto t1 = std::chrono::steady_clock::now();
+        rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+        const double us = std::chrono::duration<double, std::micro>(t1 - t0).count() / n;
+        std::printf("  %2d %-15s %6.2f us/block  (%.2f%% of the 2.9 ms block budget)\n",
+                    m, modelNames[m].c_str(), us, 100.0 * us / (1e6 * kBlock / kSampleRate));
+    }
+
+    api->destroy_voice(rig.voice);
+    std::printf(g_failures == 0 ? "\nALL CHECKS PASSED\n" : "\n%d CHECK(S) FAILED\n", g_failures);
+    return g_failures == 0 ? 0 : 1;
+}
