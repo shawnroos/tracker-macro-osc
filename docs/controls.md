@@ -61,16 +61,30 @@ scales Volume. Shift + Init Patch randomizes the patch.
 Each model folder has six Core presets and ten Showcase presets. On Showcase patches,
 M1–3 follow the oscillator controls, M4 adjusts motion and M5 changes the envelope duration or LFO rate.
 
-**M6** moves two to five controls together. Start at zero to hear the original patch.
+### M6 performance control
+
+Each factory patch gives M6 a musical gesture. It moves two to five controls together.
+Start at zero to hear the original patch. The clips below play the same phrase at 0%, 50% and 100%.
 Clock changes follow the Tracker’s step divisions. They do not slide continuously.
+
+[**Listen to Dungeon Run** · 12 seconds, MP3](audio/dungeon-run.mp3?raw=true)
+
+[![Dungeon Run at 120 BPM. At 0:00, eight notes take eight steps. At 0:04 they take six steps. At 0:08 they take four.](audio/dungeon-run.svg)](audio/dungeon-run.mp3?raw=true)
+
+Hold one note in **24 Chiptune → Dungeon Run**. Raise M6 over the last four steps of a pattern
+and reset it to zero on the downbeat. The arpeggio speeds up and the notes get shorter,
+but the chord stays the same.
 
 | Patch | M6 | What to try |
 |---|---|---|
 | Dungeon Run | Fill | Hold a note. The eight-pulse cycle goes from 8 to 6 to 4 steps as the notes shorten. |
-| Banjo Roll | Flurry | Speed up both the picking and the pitch pattern. |
-| Saw Pad | Bloom | Hold through the attack to hear the growing detune and shape movement. |
-| Metal Hat | Rush | Tap once. Above 50, a short burst of extra strikes kicks in. |
-| Velvet Vibes | Shimmer | Bring out brighter FM overtones and accelerate their movement. |
+| [Banjo Roll](audio/banjo-roll.mp3?raw=true) | Flurry | Speed up both the picking and the pitch pattern. |
+| [Saw Pad](audio/saw-pad.mp3?raw=true) | Bloom | Hold through the attack to hear the growing detune and shape movement. |
+| [Metal Hat](audio/metal-hat.mp3?raw=true) | Rush | Tap once. Above 50, a short burst of extra strikes kicks in. |
+| [Velvet Vibes](audio/velvet-vibes.mp3?raw=true) | Shimmer | Bring out brighter FM overtones and accelerate their movement. |
 | Rubber Octave | Growl | Push the bass into sync without changing the octave sweep. |
 | Speak Sequence | Babble | Speed up the syllables and change the vocal tone. |
 | Bowed Metal | Tension | Increase inharmonicity and bow movement. |
+
+M6 replaces the previous Octave, LPG or Pitch Bend assignment. Keep the original patches
+for songs that automate those controls. See the [full list of mappings](../tools/performance.py).
