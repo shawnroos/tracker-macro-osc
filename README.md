@@ -39,8 +39,10 @@ and the Model menu order: only ever append.
 | Tile (icon) | Controls |
 |---|---|
 | Osc (oscillator) | Model, Harmonics, Timbre, Morph, Tune, Fine |
-| Env 1 (envelope) | Env 1 Attack, Decay, Sustain, Release (drives the amp in LPG Gate mode); Env 2 Attack, Decay, Sustain, Release |
-| LFO 1 (LFO) | LFO 1 and LFO 2: Wave (F 001-F 128, U 001-U 128), Rate (the Tracker's 29 tempo-synced rates, 128 steps to 1/64 step), Warp X, Warp Y, Polarity (Uni/Bi), Retrig (Free/Note) |
+| Env 1 (envelope) | Attack, Decay, Sustain, Release (drives the amp in LPG Gate mode) |
+| Env 2 (envelope) | Attack, Decay, Sustain, Release (default route: Timbre +30%) |
+| LFO 1 (LFO) | Wave (F 001-F 128, U 001-U 128), Rate (the Tracker's 29 tempo-synced rates, 128 steps to 1/64 step), Warp X, Warp Y, Polarity (Uni/Bi), Retrig (Free/Note) |
+| LFO 2 (LFO) | Same controls as LFO 1 |
 | Mod (mod) | Plaits Env > Pitch/Timbre/Morph (the module's internal decay envelope); then for Env 1, Env 2, LFO 1 and LFO 2: Dest A, Amount A, Dest B, Amount B |
 | Filter (filter) | LPG section: Amp Mode, LPG Decay, LPG Colour |
 | Voice (gear) | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
@@ -74,7 +76,7 @@ WT LFO, the plugin cannot see the song position, so Retrig = Note restarts on ea
 runs continuously.
 
 The firmware chooses tile icons and labels from words in each section name; plugins cannot
-ship their own icons.
+ship their own icons. The patch editor grid has 16 tiles: these 8 sections, then macros M1-M7.
 
 **Amp Mode**
 * **LPG Gate** (default): an ADSR drives Plaits' LEVEL input, so notes sustain and the

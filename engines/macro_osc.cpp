@@ -800,14 +800,17 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         const auto lpg = ids({ *P::kAmpMode, *P::kLpgDecay, *P::kLpgColour });
         const auto voiceIds = ids({ *P::kOutputMode, *P::kVolume });
 
-        // The Tracker's patch editor shows the flat layout: at most 6 tiles, and at most
-        // 30 params per section (the firmware's list arrays do not bounds-check). Tile icons
-        // and labels come from substrings in the names ("Envelope" -> Env 1, "LFO" -> LFO 1).
-        // "Voice" must be exact: the loader appends its Voice Sleep switch there.
+        // The Tracker's patch editor shows the flat layout on a 4x4 tile grid: the sections,
+        // then macro tiles M1-M7, so at most 9 sections; at most 30 params per section (the
+        // firmware's list arrays do not bounds-check). Tile icons and labels come from
+        // substrings in the names: each "Envelope" section is numbered (Env 1, Env 2), and so
+        // is each "LFO" section. "Voice" must be exact: the loader appends Voice Sleep there.
         metadata.layoutFlat = Patch::Metadata::EditorLayout{ .sections = {
             Section{ .name = "Oscillator", .shortName = "Osc", .elements = osc },
-            Section{ .name = "Envelope", .shortName = "Env", .elements = concat({ env1, env2 }) },
-            Section{ .name = "LFO", .shortName = "LFO", .elements = concat({ lfo1, lfo2 }) },
+            Section{ .name = "Envelope 1", .shortName = "Env 1", .elements = env1 },
+            Section{ .name = "Envelope 2", .shortName = "Env 2", .elements = env2 },
+            Section{ .name = "LFO 1", .shortName = "LFO 1", .elements = lfo1 },
+            Section{ .name = "LFO 2", .shortName = "LFO 2", .elements = lfo2 },
             Section{ .name = "Modulation", .shortName = "Mod",
                      .elements = concat({ plaitsEnv, modBySource[0], modBySource[1], modBySource[2], modBySource[3] }) },
             Section{ .name = "LPG Filter", .shortName = "LPG", .elements = lpg },
@@ -817,12 +820,10 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         // 3x3 knob pages (other Polyend devices): same sections, one page per source.
         metadata.layout33 = Patch::Metadata::EditorLayout{ .sections = {
             Section{ .name = "Oscillator", .shortName = "Osc", .subsections = { Subsection{ .elements = osc } } },
-            Section{ .name = "Envelope", .shortName = "Env",
-                     .subsections = { Subsection{ .name = "Env 1", .elements = env1 },
-                                      Subsection{ .name = "Env 2", .elements = env2 } } },
-            Section{ .name = "LFO", .shortName = "LFO",
-                     .subsections = { Subsection{ .name = "LFO 1", .elements = lfo1 },
-                                      Subsection{ .name = "LFO 2", .elements = lfo2 } } },
+            Section{ .name = "Envelope 1", .shortName = "Env 1", .subsections = { Subsection{ .elements = env1 } } },
+            Section{ .name = "Envelope 2", .shortName = "Env 2", .subsections = { Subsection{ .elements = env2 } } },
+            Section{ .name = "LFO 1", .shortName = "LFO 1", .subsections = { Subsection{ .elements = lfo1 } } },
+            Section{ .name = "LFO 2", .shortName = "LFO 2", .subsections = { Subsection{ .elements = lfo2 } } },
             Section{ .name = "Modulation", .shortName = "Mod",
                      .subsections = { Subsection{ .name = "Plaits Env", .elements = plaitsEnv },
                                       Subsection{ .name = "Env 1", .elements = modBySource[0] },

@@ -287,7 +287,21 @@ int main()
     std::printf("  flat sections:");
     for (const auto& n : g_flatSections) std::printf(" [%s]", n.c_str());
     std::printf("\n");
-    CHECK(g_flatSections.size() <= 6, "%zu flat sections; the patch editor shows only 6 tiles", g_flatSections.size());
+    // SynthPatchEditor.cpp: a 4x4 grid holds the sections, then macro tiles M1-M7.
+    CHECK(g_flatSections.size() <= 9, "%zu flat sections; with 7 macro tiles the 16-tile grid fits 9", g_flatSections.size());
+    {
+        // Tile labels the firmware derives (numbered per keyword, in order).
+        int envN = 0, lfoN = 0;
+        std::printf("  tile labels:");
+        for (const auto& n : g_flatSections)
+        {
+            if (n.find("Envelope") != std::string::npos) std::printf(" [Env %d]", ++envN);
+            else if (n.find("LFO") != std::string::npos) std::printf(" [LFO %d]", ++lfoN);
+            else std::printf(" [%s]", n.c_str());
+        }
+        std::printf("\n");
+        CHECK(envN == 2 && lfoN == 2, "expected separate Env 1/Env 2 and LFO 1/LFO 2 tiles");
+    }
     // The firmware's section list arrays hold 30 params and do not bounds-check; the loader
     // adds Voice Sleep to the Voice section, so that one must leave a spare slot.
     for (size_t i = 0; i < g_flatSections.size(); ++i)
