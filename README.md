@@ -36,12 +36,16 @@ and the Model menu order: only ever append.
 
 ## Controls
 
-| Page | Controls |
+| Tile (icon) | Controls |
 |---|---|
-| Osc | Model, Harmonics, Timbre, Morph, Tune, Fine; Output (Main / Aux / Mix / Main-L Aux-R), Volume |
-| Mod | Env > Pitch, Env > Timbre, Env > Morph (Plaits' internal decay envelope, bipolar) |
-| LPG | Amp Mode, LPG Decay, LPG Colour |
-| Env | Attack, Decay, Sustain, Release (used in LPG Gate mode) |
+| Osc (oscillator) | Model, Harmonics, Timbre, Morph, Tune, Fine |
+| Mod (mod) | Env > Pitch, Env > Timbre, Env > Morph (Plaits' internal decay envelope, bipolar) |
+| Filter (filter) | LPG section: Amp Mode, LPG Decay, LPG Colour |
+| Amp (envelope) | Attack, Decay, Sustain, Release (used in LPG Gate mode) |
+| Voice (gear) | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
+
+The firmware chooses tile icons and labels from words in each section name; plugins cannot
+ship their own icons.
 
 **Amp Mode**
 * **LPG Gate** (default): an ADSR drives Plaits' LEVEL input, so notes sustain and the

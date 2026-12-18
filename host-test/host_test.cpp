@@ -69,7 +69,11 @@ static void host_meta_set_param(void*, int id, const PsynParamDesc* d)
                         d->max_value, d->is_enum != 0 };
 }
 static void host_meta_add_sample_slot(void*, const PsynSampleSlotDesc*) {}
-static void host_meta_add_flat_section(void*, const char*, const char*, const PsynLayoutElement*, int) {}
+static std::vector<std::string> g_flatSections;
+static void host_meta_add_flat_section(void*, const char* name, const char*, const PsynLayoutElement*, int)
+{
+    g_flatSections.push_back(name ? name : "");
+}
 static int host_meta_add_33_section(void*, const char*, const char*, const PsynLayoutElement*, int) { return 0; }
 static void host_meta_add_33_subsection(void*, int, const char*, const PsynLayoutElement*, int) {}
 static void host_meta_set_default_macro(void*, int, const PsynMacroDesc*) {}
@@ -222,6 +226,22 @@ int main()
         std::printf("  %2d %-14s def=%-7g range=[%g, %g]%s\n", k, v.name.c_str(), v.def, v.min, v.max, v.isEnum ? " enum" : "");
         CHECK(v.def >= v.min && v.def <= v.max, "%s default outside range", v.name.c_str());
     }
+    // Tile icons come from firmware substring matches on section names (SynthPatchEditor.cpp);
+    // the loader injects Voice Sleep only into a section named exactly "Voice".
+    std::printf("  flat sections:");
+    for (const auto& n : g_flatSections) std::printf(" [%s]", n.c_str());
+    std::printf("\n");
+    CHECK(g_flatSections.size() <= 6, "%zu flat sections; the patch editor shows only 6 tiles", g_flatSections.size());
+    for (const auto& n : g_flatSections)
+    {
+        static const char* kIconKeys[] = { "Amp Envelope", "Amplifier", "Envelope", "Filter", "Voice", "LFO",
+                                           "Modulation", "Oscillator", "Shaper", "Mixer", "FX" };
+        bool matched = false;
+        for (const char* k : kIconKeys) matched |= n.find(k) != std::string::npos;
+        CHECK(matched, "section [%s] has no icon keyword and falls back to the gear", n.c_str());
+    }
+    CHECK(std::find(g_flatSections.begin(), g_flatSections.end(), "Voice") != g_flatSections.end(),
+          "no section named exactly \"Voice\" for the firmware's Voice Sleep switch");
     char buf[64];
     const int modelId = [&] { for (auto& [k, v] : g_paramInfo) if (v.name == "Model") return k; return -1; }();
     std::vector<std::string> modelNames;

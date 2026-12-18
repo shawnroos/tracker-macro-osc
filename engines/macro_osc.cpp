@@ -535,12 +535,6 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                       p(MacroParamId::kFine),
                     },
                   },
-                  {
-                    .elements = {
-                      p(MacroParamId::kOutputMode),
-                      p(MacroParamId::kVolume),
-                    },
-                  },
                 },
               },
               {
@@ -557,7 +551,8 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                 },
               },
               {
-                .name = "Low Pass Gate",
+                // "Filter" in the name picks the firmware's filter tile icon.
+                .name = "LPG Filter",
                 .shortName = "LPG",
                 .subsections = {
                   {
@@ -580,6 +575,20 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                       p(MacroParamId::kDecay),
                       p(MacroParamId::kSustain),
                       p(MacroParamId::kRelease),
+                    },
+                  },
+                },
+              },
+              {
+                // Exactly "Voice": the firmware appends its Voice Sleep switch here
+                // (as param 18) and shows the gear tile icon.
+                .name = "Voice",
+                .shortName = "Voice",
+                .subsections = {
+                  {
+                    .elements = {
+                      p(MacroParamId::kOutputMode),
+                      p(MacroParamId::kVolume),
                     },
                   },
                 },
@@ -611,7 +620,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                 },
               },
               {
-                .name = "Low Pass Gate",
+                .name = "LPG Filter",
                 .shortName = "LPG",
                 .elements = {
                   p(MacroParamId::kAmpMode),
@@ -630,8 +639,8 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
                 },
               },
               {
-                .name = "Output",
-                .shortName = "Out",
+                .name = "Voice",
+                .shortName = "Voice",
                 .elements = {
                   p(MacroParamId::kOutputMode),
                   p(MacroParamId::kVolume),
