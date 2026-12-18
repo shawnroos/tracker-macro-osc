@@ -10,9 +10,10 @@ three 6-op FM banks, wave terrain, string machine and chiptune.
 "Mutable Instruments" and the module's name are trademarks. Following the upstream guidance,
 this port uses neither name in the UI (see `third_party/mi/NOTICE.md`).
 
-> **Status: verified on the Mac, through the same C plugin ABI the firmware uses.** Nothing in
-> this repository records a run on a Tracker: loading, CPU load with several voices, the
-> pages and the first-load scan for user wavetables are all unconfirmed on hardware.
+> **Status.** Shawn has run the engine on a Tracker+ (CE v1.1.1) through an evening of use, on
+> the builds up to `edb77b8`. The automated checks in this repository run on the Mac, through
+> the same C plugin ABI the firmware uses. Not yet run on the device as of this note: the
+> restructured build (`2be4be3` onward) and the firmware patch for the wavetable tile icons.
 
 ## Install
 
