@@ -740,6 +740,135 @@ int main()
         CHECK(start > 380.f && end < 260.f && end > 215.f, "U 001 did not follow the user .wav ramp");
     }
 
+    // Fresh-voice renders: identical starting state, so two renders can be compared sample by sample.
+    auto renderFresh = [&](std::map<std::string, float> overrides, bool muteDefaultEnv2, float seconds,
+                           float retrigAt, std::vector<int>* activity) {
+        std::map<int, float> values;
+        for (auto& [k, v] : g_paramInfo) values[k] = v.def;
+        auto idOf = [&](const std::string& n) { for (auto& [k, v] : g_paramInfo) if (v.name == n) return k; return -1; };
+        if (muteDefaultEnv2) values[idOf("Env 2 Amount A")] = 0.0f;
+        for (auto& [n, v] : overrides)
+        {
+            const int id = idOf(n);
+            CHECK(id >= 0, "renderFresh: no param %s", n.c_str());
+            if (id >= 0) values[id] = v;
+        }
+        void* v = api->create_voice(1);
+        api->voice_set_patch(v, &dummyPatch);
+        for (auto& [k, val] : values) api->voice_on_param_change(v, k, true, val);
+        PsynMidiEvent ev{};
+        ev.type = PSYN_MIDI_NOTE_ON; ev.data1 = 57; ev.data2 = 100;
+        api->voice_on_midi_event(v, &rig.ctx, &ev);
+        std::vector<float> out;
+        float bl[kBlock], br[kBlock];
+        const int blocks = static_cast<int>(seconds * kSampleRate / kBlock);
+        const int retrigBlock = retrigAt > 0 ? static_cast<int>(retrigAt * kSampleRate / kBlock) : -1;
+        for (int b = 0; b < blocks; ++b)
+        {
+            if (b == retrigBlock) api->voice_on_midi_event(v, &rig.ctx, &ev);
+            api->voice_render_audio(v, &rig.ctx, bl, br, nullptr, 0);
+            out.insert(out.end(), bl, bl + kBlock);
+            if (activity) activity->push_back(api->voice_is_active(v) ? 1 : 0);
+        }
+        api->destroy_voice(v);
+        return out;
+    };
+    auto relDiff = [](const std::vector<float>& a, const std::vector<float>& b, size_t from, size_t to) {
+        double d = 0, r = 0;
+        for (size_t i = from; i < to && i < a.size() && i < b.size(); ++i) { d += double(a[i] - b[i]) * (a[i] - b[i]); r += double(b[i]) * b[i]; }
+        return r > 0 ? std::sqrt(d / r) : (d > 0 ? 1e9 : 0.0);
+    };
+    const size_t all = static_cast<size_t>(0.5f * kSampleRate);
+
+    // T17 every source x slot x CV destination changes the sound -------------------------
+    std::printf("[T17] every source x slot x destination is live (4 x 2 x 7 routes)\n");
+    {
+        // LFOs move during the render; Plaits' internal envelope on Timbre makes extra strikes
+        // audible; a re-trigger at 0.25 s lets the envelopes reach Model, which latches at strikes.
+        const std::map<std::string, float> base = {
+            { "LFO 1 Rate", 14 }, { "LFO 2 Rate", 12 }, { "Plaits Env > Timbre", 0.5f },
+        };
+        const auto refA = renderFresh(base, true, 0.5f, 0.25f, nullptr);
+        const auto refB = renderFresh(base, true, 0.5f, 0.25f, nullptr);
+        CHECK(relDiff(refA, refB, 0, all) == 0.0, "fresh-voice renders are not deterministic");
+        static const char* kSrc[4] = { "Env 1", "Env 2", "LFO 1", "LFO 2" };
+        static const char* kDest[8] = { "Off", "Pitch", "Harmonics", "Timbre", "Morph", "Model", "Level", "Trigger" };
+        int dead = 0;
+        for (int src = 0; src < 4; ++src)
+            for (int slot = 0; slot < 2; ++slot)
+                for (int dest = 1; dest <= 7; ++dest)
+                {
+                    auto o = base;
+                    const std::string s = kSrc[src], sl = slot == 0 ? "A" : "B";
+                    o[s + " Dest " + sl] = static_cast<float>(dest);
+                    o[s + " Amount " + sl] = 0.6f;
+                    const double d = relDiff(renderFresh(o, true, 0.5f, 0.25f, nullptr), refA, 0, all);
+                    if (d < 0.02)
+                    {
+                        ++dead;
+                        std::printf("  dead route: %s slot %s -> %s (diff %.4f)\n", kSrc[src], sl.c_str(), kDest[dest], d);
+                    }
+                }
+        std::printf("  %d of 56 routes changed the output by >= 2%% RMS\n", 56 - dead);
+        CHECK(dead == 0, "%d routes had no measurable effect", dead);
+    }
+
+    // T18 Model CV latches at the strike, like the module ---------------------------------
+    std::printf("[T18] LFO -> Model selects the model at the strike and holds it\n");
+    {
+        // F 049 Uni is 1 for the first quarter cycle, so the strike latches +0.3 (+7 models:
+        // Virtual Analog -> Speech). "fast" drops to 0 at 0.25 s (1 s cycle); "slow" stays at 1
+        // until 0.5 s (2 s cycle). Both have the same history until 0.25 s, so if the model is
+        // latched they must stay sample-identical after the drop.
+        auto route = [](float rate) {
+            return std::map<std::string, float>{ { "LFO 1 Wave", 48 }, { "LFO 1 Rate", rate }, { "LFO 1 Polarity", 0 },
+                                                 { "LFO 1 Retrig", 1 }, { "LFO 1 Dest A", 5 }, { "LFO 1 Amount A", 0.3f } };
+        };
+        const auto fast = renderFresh(route(8), true, 0.5f, -1, nullptr);
+        const auto slow = renderFresh(route(6), true, 0.5f, -1, nullptr);
+        const auto va = renderFresh({}, true, 0.5f, -1, nullptr);
+        const size_t drop = static_cast<size_t>(0.25f * kSampleRate);
+        const double afterDrop = relDiff(fast, slow, drop, all), vsVa = relDiff(fast, va, 0, all);
+        std::printf("  after the LFO drops: fast vs slow %.6f (latched = 0); routed vs unrouted %.3f\n", afterDrop, vsVa);
+        CHECK(afterDrop == 0.0, "model changed when the Model CV dropped mid-note (diff %.4f)", afterDrop);
+        CHECK(vsVa > 0.5, "Model CV had no effect");
+    }
+
+    // T19 Level CV: tremolo in Gate mode; replaces the strike in Ping mode -------------------
+    std::printf("[T19] LFO -> Level in LPG Gate and LPG Ping\n");
+    {
+        auto segRms = [&](const std::vector<float>& x, float a, float b) {
+            return rms(x, static_cast<size_t>(a * kSampleRate), static_cast<size_t>(b * kSampleRate));
+        };
+        // LPG Decay 0: the simulated vactrol closes slowly at longer settings (1.5 s at 50%),
+        // which limits tremolo depth. That is Plaits' behaviour; the test wants it fast.
+        const auto gateMode = renderFresh({ { "LPG Decay", 0.0f }, { "LFO 1 Wave", 48 }, { "LFO 1 Rate", 8 }, { "LFO 1 Polarity", 1 },
+                                            { "LFO 1 Retrig", 1 }, { "LFO 1 Dest A", 6 }, { "LFO 1 Amount A", -0.5f } },
+                                          true, 1.0f, -1, nullptr);
+        const float gHi = segRms(gateMode, 0.30f, 0.45f), gLo = segRms(gateMode, 0.55f, 0.70f);
+        std::printf("  Gate: RMS where the LFO opens %.4f, where it closes %.4f\n", gHi, gLo);
+        CHECK(gHi > 2.0f * gLo, "Level CV did not modulate the Gate-mode level");
+        std::vector<int> act;
+        const auto pingMode = renderFresh({ { "Amp Mode", 1 }, { "LPG Decay", 0.0f }, { "LFO 1 Wave", 48 }, { "LFO 1 Rate", 8 },
+                                            { "LFO 1 Polarity", 0 }, { "LFO 1 Retrig", 1 }, { "LFO 1 Dest A", 6 },
+                                            { "LFO 1 Amount A", 1.0f } },
+                                          true, 2.0f, -1, &act);
+        const float pOpen = segRms(pingMode, 1.55f, 1.70f), pShut = segRms(pingMode, 1.85f, 1.98f);
+        const bool awake = std::find(act.begin(), act.end(), 0) == act.end();
+        std::printf("  Ping: RMS at 1.55-1.70 s (LFO high) %.4f, at 1.85-1.98 s (LFO low) %.5f, awake while held %d\n",
+                    pOpen, pShut, awake ? 1 : 0);
+        CHECK(pOpen > 0.05f && pOpen > 10.0f * pShut, "Level CV did not open and close the LPG in Ping mode");
+        CHECK(awake, "Ping voice with Level routed slept while the key was held");
+    }
+
+    // T20 the shipped default Env 2 -> Timbre route is audible -----------------------------
+    std::printf("[T20] default Env 2 -> Timbre (+30%%) route changes the init sound\n");
+    {
+        const double d = relDiff(renderFresh({}, false, 0.5f, -1, nullptr), renderFresh({}, true, 0.5f, -1, nullptr), 0, all);
+        std::printf("  default vs muted route: %.3f RMS difference\n", d);
+        CHECK(d > 0.02, "default Env 2 -> Timbre route has no effect");
+    }
+
     // T5 randomizer stays in range ---------------------------------------------------
     std::printf("[T5] randomizer stays inside each parameter's range\n");
     if (api->randomize_patch)

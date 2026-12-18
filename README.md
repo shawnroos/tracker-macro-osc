@@ -57,9 +57,18 @@ brightness or "filter" control on most models. Every parameter can also be a Tra
 target.
 
 The LFO waves are the Tracker's wavetable envelope shapes. Plugins cannot read the firmware's
-copy, so the plugin rebuilds them with Polyend's generator (identical: 5.8 million comparison
-points across every shape and warp, zero difference) and loads your `/System/Envelopes/*.wav`
-files into U 001-U 128 with the firmware's rules, once, when the patch metadata is built. LFO
+copy, so the plugin rebuilds them with Polyend's generator. `make parity` compares the two
+independently built banks: all 32,768 table entries and 5,817,600 evaluated points (every shape,
+101 phases, all Warp X/Y pairs) match exactly. Your `/System/Envelopes/*.wav` files load into
+U 001-U 128 with the firmware's rules, once, when the patch metadata is built. On the device
+this scan is untested: if loading a Macro Osc patch is slow the first time, this is why.
+
+Level modulation goes through Plaits' simulated vactrol, which opens fast and closes at a speed
+set by LPG Decay (about 1.5 s at 50%). For deep tremolo, set LPG Decay low.
+
+Patches saved with the earlier 18-parameter build load with the new parameters at their
+defaults, so they pick up the Env 2 -> Timbre +30% route; set Env 2 Amount A to 0 to restore
+them. LFO
 rates follow the Tracker tempo (one step = 15 / BPM seconds). Unlike the Tracker's own
 WT LFO, the plugin cannot see the song position, so Retrig = Note restarts on each note and Free
 runs continuously.
@@ -87,6 +96,8 @@ scales Volume. Shift + Init Patch randomizes the patch.
 ## Tests
 
 * `make probe`: tuning of all 24 Plaits models at 44.1 kHz (raw DSP).
+* `make check`: all three below.
+* `make parity`: the ported Tracker wavetable shapes against the firmware's own code.
 * `make host-test`: runs the engine on macOS through the same C plugin ABI the firmware uses.
   It checks metadata, sound and tuning for every model, tuning across notes and Tune/Fine,
   voice sleep in both amp modes (including sparse models and slow Speech words),

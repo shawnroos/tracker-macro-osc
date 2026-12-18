@@ -117,6 +117,21 @@ probe: $(BUILD)/host/tuning_probe
 
 # Install always ships a clean build: make 3.81 compares timestamps to the second, so an
 # edit landing in the same second as a build can be missed by an incremental build.
+# Parity of the ported Tracker wavetable shapes with the firmware's own code (see tools/).
+FW_WT := $(CE)/core/source/mtWavetableEnvelopes.cpp
+$(BUILD)/host/firmware_wt.inc: $(FW_WT) $(ROOT)/Makefile
+	@mkdir -p $(dir $@)
+	sed -n '/^static constexpr float kPi/,/^}/p;/^AUDIO_CORE_FLASH int8_t unpackWarp/,/^}/p;/^AUDIO_CORE_FLASH uint8_t packWarpXY/,/^}/p;/^void initWavetableEnvelopes/,/^}/p;/^AUDIO_CORE_FLASH float evalWavetableEnvelopeFloat/,/^}/p' $(FW_WT) > $@
+	@grep -q 'void initWavetableEnvelopes' $@ && grep -q 'evalWavetableEnvelopeFloat' $@ || { echo "extraction failed"; exit 1; }
+
+$(BUILD)/host/wt_parity: $(ROOT)/tools/wt_parity.cpp $(ROOT)/third_party/polyend/wt_envelopes.h $(BUILD)/host/firmware_wt.inc
+	$(HOST_CXX) -std=c++17 -O1 -I$(BUILD)/host -I$(ROOT)/third_party/polyend -I$(SDK)/include $(ROOT)/tools/wt_parity.cpp -o $@
+
+parity: $(BUILD)/host/wt_parity
+	$(BUILD)/host/wt_parity
+
+check: host-test probe parity
+
 install:
 	@test -d "$(SD)/System/Synths" || { echo "No $(SD)/System/Synths - is the Tracker SD card mounted?"; exit 1; }
 	$(MAKE) clean
@@ -127,4 +142,4 @@ install:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all host-test probe install clean
+.PHONY: all host-test probe parity check install clean

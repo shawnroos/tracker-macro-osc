@@ -228,38 +228,47 @@ inline bool loadUserSlot(const PsynHostApi* host, const char* path, int slot)
 }
 
 // Scans <root>/Envelopes once, like loadUserWavetablesFromSD(). Must run outside the audio
-// path (the plugin calls it from create_metadata). Tries /System, then the hidden /.system.
-inline int scanUserSlots(const PsynHostApi* host)
+// path (the plugin calls it from create_metadata). The firmware uses /.system when it exists,
+// else /System; the plugin finds the active root by reading one byte of its own .psyn there,
+// so it probes only one folder. Worst case is 2 + 128 + 99 probes when no files exist
+// (3-digit names, plus unpadded names for 1-99; from 100 up the two spellings coincide).
+inline int scanUserSlots(const PsynHostApi* host, const char* selfFileName = "MACRO.psyn")
 {
-    if (g_userScanned) return 0;
+    if (g_userScanned || host == nullptr) return 0;
     g_userScanned = true;
-    static const char* const kRoots[] = { "/System/Envelopes", "/.system/Envelopes" };
     char path[64];
-    for (const char* root : kRoots)
+    const char* root = "/System";
+    if (host->read_file != nullptr)
     {
-        // 0-based numbering when 000.wav or 0.wav exists (loaded here into U 001 directly).
-        snprintf(path, sizeof(path), "%s/000.wav", root);
-        bool zeroBased = loadUserSlot(host, path, 0);
-        if (!zeroBased)
-        {
-            snprintf(path, sizeof(path), "%s/0.wav", root);
-            zeroBased = loadUserSlot(host, path, 0);
-        }
-        int loaded = zeroBased ? 1 : 0;
-        for (int i = zeroBased ? 1 : 0; i < 128; ++i)
-        {
-            const int fileNum = zeroBased ? i : (i + 1);
-            snprintf(path, sizeof(path), "%s/%03d.wav", root, fileNum);
-            if (!loadUserSlot(host, path, i))
-            {
-                snprintf(path, sizeof(path), "%s/%d.wav", root, fileNum);
-                if (!loadUserSlot(host, path, i)) continue;
-            }
-            ++loaded;
-        }
-        if (loaded > 0) return loaded;
+        uint8_t probe = 0;
+        snprintf(path, sizeof(path), "/.system/Synths/%s", selfFileName);
+        if (host->read_file(path, &probe, 1) > 0) root = "/.system";
     }
-    return 0;
+    char dir[32];
+    snprintf(dir, sizeof(dir), "%s/Envelopes", root);
+
+    // 0-based numbering when 000.wav or 0.wav exists (that file is U 001).
+    snprintf(path, sizeof(path), "%s/000.wav", dir);
+    bool zeroBased = loadUserSlot(host, path, 0);
+    if (!zeroBased)
+    {
+        snprintf(path, sizeof(path), "%s/0.wav", dir);
+        zeroBased = loadUserSlot(host, path, 0);
+    }
+    int loaded = zeroBased ? 1 : 0;
+    for (int i = zeroBased ? 1 : 0; i < 128; ++i)
+    {
+        const int fileNum = zeroBased ? i : (i + 1);
+        snprintf(path, sizeof(path), "%s/%03d.wav", dir, fileNum);
+        bool ok = loadUserSlot(host, path, i);
+        if (!ok && fileNum < 100)
+        {
+            snprintf(path, sizeof(path), "%s/%d.wav", dir, fileNum);
+            ok = loadUserSlot(host, path, i);
+        }
+        if (ok) ++loaded;
+    }
+    return loaded;
 }
 
 // Verbatim math from evalWavetableEnvelopeFloat(), with warps as signed -7..+7.
