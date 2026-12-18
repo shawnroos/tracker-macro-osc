@@ -406,7 +406,113 @@ int main()
                 vaSleep, particleSleep, speechSleep);
     CHECK(vaSleep > 0.0f, "VA ping never slept within 8 s");
     CHECK(particleSleep >= 0.9f * vaSleep, "sparse Particle slept at %.2fs, before the LPG closed (VA %.2fs)", particleSleep, vaSleep);
-    CHECK(speechSleep > 0.3f, "Speech slept after only %.2fs", speechSleep);
+    CHECK(speechSleep > 0.3f, "Speech slept after only %.2fs (or never slept: -1)", speechSleep);
+
+    // T9 waking from sleep starts from silence (Gate mode, long Attack) ----------------
+    std::printf("[T9] note after the voice slept starts from silence, not the frozen LPG tail\n");
+    auto onsetVsHeld = [&](float releaseSec)
+    {
+        rig.resetToDefaults();
+        rig.set("Attack", 0.5f);
+        rig.set("Release", releaseSec);
+        rig.L.clear(); rig.R.clear();
+        rig.midi(PSYN_MIDI_NOTE_ON, 57);
+        rig.render(1.0f);
+        const float held = rms(rig.L, static_cast<size_t>(0.8f * kSampleRate), static_cast<size_t>(1.0f * kSampleRate));
+        rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+        std::vector<int> a;
+        rig.render(2.0f, &a);
+        const bool slept = std::find(a.begin(), a.end(), 0) != a.end();
+        const size_t at = rig.L.size();
+        rig.midi(PSYN_MIDI_NOTE_ON, 57);
+        rig.render(0.1f);
+        const float onset = rms(rig.L, at, at + static_cast<size_t>(0.02f * kSampleRate));
+        rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+        rig.render(2.0f);
+        std::printf("  Release %.2fs: slept=%d held RMS %.4f, first 20 ms after wake %.4f (%.1f%%)\n",
+                    releaseSec, slept ? 1 : 0, held, onset, 100.f * onset / held);
+        CHECK(slept, "voice did not sleep before the wake test (Release %.2f)", releaseSec);
+        CHECK(onset < 0.1f * held, "wake onset %.1f%% of held level with Attack 0.5 s (Release %.2f)", 100.f * onset / held, releaseSec);
+    };
+    onsetVsHeld(0.01f);
+    onsetVsHeld(0.3f);
+
+    // T10 reset() silences at once and forgets held notes ------------------------------
+    std::printf("[T10] reset (patch load / instrument change) silences and clears note history\n");
+    rig.resetToDefaults();
+    rig.set("Model", 12); // Modal: rings on after the strike
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    rig.midi(PSYN_MIDI_NOTE_ON, 60); // held stack: 57, 60
+    rig.render(0.3f);
+    CHECK(api->voice_reset != nullptr, "voice_reset not exported");
+    api->voice_reset(rig.voice);
+    const size_t afterReset = rig.L.size();
+    std::vector<int> act10;
+    rig.render(0.2f, &act10);
+    float resetPeak = 0;
+    for (size_t i = afterReset; i < rig.L.size(); ++i) resetPeak = std::max(resetPeak, std::fabs(rig.L[i]));
+    std::printf("  peak after reset %.6f, active after reset %d\n", resetPeak, act10.empty() ? -1 : act10.front());
+    CHECK(resetPeak == 0.0f, "voice still sounding after reset (peak %.5f)", resetPeak);
+    CHECK(!act10.empty() && act10.front() == 0, "voice still active after reset");
+    rig.midi(PSYN_MIDI_NOTE_OFF, 60); // stale history would re-strike 57 here
+    std::vector<int> act10b;
+    rig.render(0.2f, &act10b);
+    CHECK(std::find(act10b.begin(), act10b.end(), 1) == act10b.end(), "note-off after reset re-struck a forgotten held note");
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 64);
+    rig.render(0.3f);
+    CHECK(rms(rig.L, 0, rig.L.size()) > 0.01f, "voice does not play again after reset");
+    rig.midi(PSYN_MIDI_NOTE_OFF, 64);
+    rig.render(3.0f);
+
+    // T11 slow Speech word is not cut before it speaks ---------------------------------
+    std::printf("[T11] slow Speech word (silent first frame > 250 ms) still speaks\n");
+    rig.resetToDefaults();
+    rig.set("Model", 7);
+    rig.set("Amp Mode", 1);
+    rig.set("Harmonics", 0.5f);
+    rig.set("Morph", 0.0f);
+    rig.set("Timbre", 0.0f);
+    rig.set("Env > Morph", -1.0f);
+    rig.L.clear(); rig.R.clear();
+    rig.midi(PSYN_MIDI_NOTE_ON, 57);
+    std::vector<int> act11;
+    rig.render(12.0f, &act11);
+    float speechPeak = 0;
+    for (float s : rig.L) speechPeak = std::max(speechPeak, std::fabs(s));
+    const auto sl = std::find(act11.begin(), act11.end(), 0);
+    std::printf("  peak %.4f, slept after %.2fs\n", speechPeak, sl == act11.end() ? -1.f : (sl - act11.begin()) * kBlock / float(kSampleRate));
+    CHECK(speechPeak > 0.05f, "slow Speech word never sounded (peak %.5f)", speechPeak);
+    CHECK(sl != act11.end(), "slow Speech voice never went idle after its word (12 s)");
+    rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+    rig.render(1.0f);
+
+    // T12 ADSR: Sustain level and Attack time shape Gate-mode output ------------------
+    std::printf("[T12] Gate-mode ADSR: Sustain level and Attack time\n");
+    auto heldRms = [&](float sustain, float attack, float* early)
+    {
+        rig.resetToDefaults();
+        rig.set("Sustain", sustain);
+        rig.set("Attack", attack);
+        rig.set("Decay", 0.05f);
+        rig.L.clear(); rig.R.clear();
+        rig.midi(PSYN_MIDI_NOTE_ON, 57);
+        rig.render(1.4f);
+        rig.midi(PSYN_MIDI_NOTE_OFF, 57);
+        rig.render(2.0f);
+        if (early) *early = rms(rig.L, 0, static_cast<size_t>(0.05f * kSampleRate));
+        return rms(rig.L, static_cast<size_t>(1.2f * kSampleRate), static_cast<size_t>(1.4f * kSampleRate));
+    };
+    const float sFull = heldRms(1.0f, 0.0f, nullptr);
+    const float sLow = heldRms(0.4f, 0.0f, nullptr);
+    float earlySlow = 0;
+    const float sSlow = heldRms(1.0f, 1.0f, &earlySlow);
+    std::printf("  held RMS: Sustain 1.0 %.4f, Sustain 0.4 %.4f (ratio %.2f); Attack 1 s: first 50 ms %.4f vs held %.4f\n",
+                sFull, sLow, sLow / sFull, earlySlow, sSlow);
+    // The LPG darkens as it closes, so RMS falls a little faster than the level itself.
+    CHECK(sLow / sFull > 0.2f && sLow / sFull < 0.5f, "Sustain 0.4 gave RMS ratio %.2f (expected about 0.3-0.4)", sLow / sFull);
+    CHECK(earlySlow < 0.15f * sSlow, "Attack 1 s: first 50 ms at %.0f%% of held level", 100.f * earlySlow / sSlow);
 
     // T5 randomizer stays in range ---------------------------------------------------
     std::printf("[T5] randomizer stays inside each parameter's range\n");

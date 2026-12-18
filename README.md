@@ -23,6 +23,15 @@ this port uses neither name in the UI (see `third_party/mi/NOTICE.md`).
 3. On the Tracker, select a synth track. According to the SDK docs, **Macro Osc** should
    appear in the synth engine list. This is untested on hardware.
 
+### Instrument type ID
+
+`MACRO.psyn` is built with a fixed instrument type ID of **700** (`TYPE_ID` in the Makefile).
+Saved patches and projects store this ID. With the SDK default of 0, the firmware numbers
+plugins in filename order: adding or removing any `.psyn` that sorts earlier would renumber
+this engine. `MACRO.psyn` would also push Polyend's OXIDE from 100 to 101. **Never change
+the ID after you have saved patches.** The same applies to the parameter order (IDs 0-17)
+and the Model menu order: only ever append.
+
 ## Controls
 
 | Page | Controls |
@@ -54,9 +63,11 @@ scales Volume. Shift + Init Patch randomizes the patch.
 * `make probe`: tuning of all 24 Plaits models at 44.1 kHz (raw DSP).
 * `make host-test`: runs the engine on macOS through the same C plugin ABI the firmware uses.
   It checks metadata, sound and tuning for every model, tuning across notes and Tune/Fine,
-  voice sleep in both amp modes (including sparse models), retriggering (also during
-  release), randomizer ranges and relative CPU. Each behaviour check was proven able to
-  fail by mutating the engine (wrong sample rate, no retrigger re-arm, no release fade,
-  silence-only sleep). Note: the host build uses stmlib's portable C paths (`-DTEST`). The
+  voice sleep in both amp modes (including sparse models and slow Speech words),
+  retriggering (also during release), waking from sleep from silence, `reset()` on patch
+  load, the ADSR's Sustain level and Attack time, randomizer ranges and relative CPU. Each
+  behaviour check was proven able to fail by mutating the engine (wrong sample rate, no
+  retrigger re-arm, no release fade, silence-only sleep, no LPG reset on wake, no
+  `reset()`, no word check, wrong LEVEL curve). Note: the host build uses stmlib's portable C paths (`-DTEST`). The
   ARM build uses inline `ssat`/`vsqrt` instead, which the host tests do not run. It writes one WAV per model to
   `build/host/models/` plus `build/host/demo.wav`.

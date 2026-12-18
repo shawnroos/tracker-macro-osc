@@ -106,6 +106,8 @@ const int kSilentBlocksSelfEnveloped = static_cast<int>(0.25f / kPlaitsBlockSeco
 constexpr float kSilenceThreshold = 3.0f; // int16 LSBs, about -80 dBFS
 // Plaits delays TRIGGER by 5 blocks; do not judge the LPG before the strike lands.
 constexpr int kTriggerSettleBlocks = 16;
+// A re-trigger during the release fade ramps back to full over 5 ms instead of jumping.
+const float kFadeInPerBlock = kPlaitsBlockSeconds / 0.005f;
 
 static_assert(enumutil::EnumMax<MacroParamId>::value == 17,
               "EnumMax must see all 18 params (kModel..kVolume)");
@@ -128,6 +130,31 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
 
     bool isActive() override { return active; }
 
+    // Called by the firmware's silencePart (init, patch load, instrument change).
+    // Silence at once and forget held notes. The next Render resets the active
+    // engine's internal state (Plaits' reload path), so old resonance does not reappear.
+    void reset() final
+    {
+        gate = false;
+        // triggerHigh is deliberately kept: Plaits' trigger delay line still holds
+        // the old gate, so the next note-on must force a low block to re-arm it.
+        forceTriggerLowBlocks = 0;
+        active = false;
+        envStage = EnvStage::kIdle;
+        envLevel = 0.0f;
+        releaseFade = 1.0f;
+        silentBlocks = 0;
+        noteAgeBlocks = 0;
+        readPos = plaits::kBlockSize;
+        mainFifo.fill(0.0f);
+        auxFifo.fill(0.0f);
+        lastGraphSamples.fill(0.0f);
+        heldNotes.clear();
+        lastNote = std::nullopt;
+        plaitsVoice.ResetLPG();
+        plaitsVoice.ReloadUserData();
+    }
+
     void onNoteOn(const InstrumentVoiceContext& /*ctx*/,
                   note_t note,
                   float /*velocity*/,
@@ -142,8 +169,16 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         {
             forceTriggerLowBlocks = 1; // Re-arm Plaits' edge detector.
         }
+        if (!active)
+        {
+            // Waking from sleep: the LPG was frozen wherever it was when the voice
+            // stopped rendering. Close it so Attack starts from silence.
+            plaitsVoice.ResetLPG();
+            releaseFade = 1.0f;
+            envLevel = 0.0f;
+        }
+        // Mid-release re-trigger: releaseFade ramps back up in renderPlaitsBlock().
         gate = true;
-        releaseFade = 1.0f;
         envStage = EnvStage::kAttack;
         active = true;
         silentBlocks = 0;
@@ -753,7 +788,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         }
         else
         {
-            releaseFade = 1.0f;
+            releaseFade = std::min(1.0f, releaseFade + kFadeInPerBlock);
         }
         const float fadeStep = (releaseFade - fadeStart) / static_cast<float>(plaits::kBlockSize);
 
@@ -777,7 +812,8 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, MacroParamId>
         else if (noteAgeBlocks > kTriggerSettleBlocks)
         {
             finished = plaitsVoice.lpg_bypassed()
-                         ? silentBlocks >= kSilentBlocksSelfEnveloped
+                         ? silentBlocks >= kSilentBlocksSelfEnveloped &&
+                             !plaitsVoice.speech_word_playing()
                          : plaitsVoice.lpg_gain() < kLpgClosedGain;
         }
         if (finished)

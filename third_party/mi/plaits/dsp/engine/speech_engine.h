@@ -67,6 +67,14 @@ class SpeechEngine : public Engine {
   SAMSpeechSynth sam_speech_synth_;
   
   LPCSpeechSynthController lpc_speech_synth_controller_;
+
+ public:
+  // Macro Osc port: see LPCSpeechSynthController::word_playing().
+  inline bool word_playing() const {
+    return lpc_speech_synth_controller_.word_playing();
+  }
+
+ private:
   LPCSpeechSynthWordBank lpc_speech_synth_word_bank_;
   
   float* temp_buffer_[2];

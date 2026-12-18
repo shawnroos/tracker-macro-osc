@@ -183,6 +183,16 @@ class LPCSpeechSynthController {
 
   int playback_frame_;
   int last_playback_frame_;
+
+ public:
+  // Macro Osc port: true while a triggered word still has frames left to start,
+  // including silent frames inside it. Not remaining_frame_samples_: after a
+  // word ends, Render keeps replaying the stop frame and refilling that counter.
+  inline bool word_playing() const {
+    return playback_frame_ != -1 && playback_frame_ < last_playback_frame_;
+  }
+
+ private:
   size_t remaining_frame_samples_;
 
   LPCSpeechSynthWordBank* word_bank_;

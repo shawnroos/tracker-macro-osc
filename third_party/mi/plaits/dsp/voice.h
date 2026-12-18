@@ -181,6 +181,13 @@ class Voice {
   // low-pass gate has closed instead of guessing from output silence.
   inline float lpg_gain() const { return lpg_envelope_.gain(); }
   inline bool lpg_bypassed() const { return lpg_bypassed_; }
+  // Close the LPG (vactrol state 0) so the next note starts from silence
+  // instead of a tail frozen while the host had the voice asleep.
+  inline void ResetLPG() { lpg_envelope_.Init(); }
+  // True while the Speech engine (index 15) is still speaking a triggered word.
+  inline bool speech_word_playing() const {
+    return previous_engine_index_ == 15 && speech_engine_.word_playing();
+  }
     
  private:
   void ComputeDecayParameters(const Patch& settings);

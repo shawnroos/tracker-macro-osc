@@ -1,8 +1,35 @@
-// Copyright 2021 Emilie Gillet. MIT License (see file headers in this folder).
+// Copyright 2021 Emilie Gillet.
 //
-// Macro Osc port: replaced the STM32 flash-backed user-data storage with a stub.
-// No custom wavetables or DX7 banks are uploaded through the audio input, so ptr() always
-// returns NULL. The six-op engines then fall back to the built-in fm_patches_table
+// Author: Emilie Gillet (emilie.o.gillet@gmail.com)
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+// 
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+// 
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
+// 
+// See http://creativecommons.org/licenses/MIT/ for more information.
+//
+// -----------------------------------------------------------------------------
+//
+//
+// User data manager.
+//
+// Macro Osc port: the STM32 flash-backed storage is replaced by a stub. No custom
+// wavetables or DX7 banks are uploaded through the audio input, so ptr() always
+// returns NULL and the six-op engines fall back to the built-in fm_patches_table
 // banks (see Voice::Render).
 
 #ifndef PLAITS_USER_DATA_H_

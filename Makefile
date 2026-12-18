@@ -32,7 +32,7 @@ COMMON     := -std=gnu++20 -includecstdint -felide-constructors -Wno-psabi \
               -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics \
               -fcheck-new -fno-builtin -fno-common \
               -ffunction-sections -fdata-sections -ffreestanding \
-              -fsingle-precision-constant -ffast-math -O3 -DNDEBUG \
+              -fsingle-precision-constant -ffast-math -O3 -DNDEBUG -MMD -MP \
               $(ARCH_FLAGS) -DPRODUCT=WAVE -DPRODUCT_WAVE $(PLAITS_DEFS)
 
 # gnu++20, not c++20: newlib only defines M_PI (used throughout Plaits) outside strict ANSI.
@@ -47,16 +47,20 @@ LDFLAGS    := -nostartfiles --specs=nano.specs -T$(SDK)/tools/psyn.ld \
               -Wl,-Map=$(BUILD)/MACRO.map
 
 MI_SRCS    := $(shell find $(MI) -name '*.cc' | sort)
+MI_HDRS    := $(shell find $(MI) -name '*.h' | sort)
 MI_OBJS    := $(patsubst $(MI)/%.cc,$(BUILD)/arm/mi/%.o,$(MI_SRCS))
 ENGINE_OBJ := $(BUILD)/arm/macro_osc.o
 
 all: $(BUILD)/MACRO.psyn
 
-$(BUILD)/arm/mi/%.o: $(MI)/%.cc
+# Every object also depends on the headers it includes (-MMD .d files) and on this Makefile.
+-include $(MI_OBJS:.o=.d) $(ENGINE_OBJ:.o=.d)
+
+$(BUILD)/arm/mi/%.o: $(MI)/%.cc $(ROOT)/Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(MI_FLAGS) -c $< -o $@
 
-$(ENGINE_OBJ): $(ROOT)/engines/macro_osc.cpp $(SDK)/include/psyn/psyn_cpp_bridge.h
+$(ENGINE_OBJ): $(ROOT)/engines/macro_osc.cpp $(SDK)/include/psyn/psyn_cpp_bridge.h $(ROOT)/Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(ENGINE_FLAGS) -c $< -o $@
 
@@ -65,15 +69,22 @@ $(BUILD)/MACRO.elf: $(ENGINE_OBJ) $(MI_OBJS) $(SDK)/tools/psyn.ld
 	$(CXX) $(ARCH_FLAGS) $(ENGINE_OBJ) $(MI_OBJS) $(LDFLAGS) -o $@
 	$(SIZE) $@
 
-$(BUILD)/MACRO.psyn: $(BUILD)/MACRO.elf $(SDK)/tools/psyn_builder.py
+# Fixed instrument type ID. With 0 the loader numbers plugins 100, 101, ... in filename
+# order, so installing or removing any .psyn that sorts earlier renumbers this one, and
+# MACRO.psyn itself would push OXIDE.psyn from 100 to 101. Saved patches and projects store
+# the ID. Factory engines use 1-12. 700 is far from the dynamic counter, which also skips
+# registered IDs. Never change it once patches exist.
+TYPE_ID    := 700
+
+$(BUILD)/MACRO.psyn: $(BUILD)/MACRO.elf $(SDK)/tools/psyn_builder.py $(ROOT)/Makefile
 	$(PYTHON) $(SDK)/tools/psyn_builder.py \
 		--elf $< \
 		--out $@ \
 		--code-name "MACRO" \
 		--display-name "Macro Osc" \
 		--patch-folder "MACRO" \
-		--type-id-wave 0 \
-		--type-id-play-tracker 0 \
+		--type-id-wave $(TYPE_ID) \
+		--type-id-play-tracker $(TYPE_ID) \
 		--default-voices 4 \
 		--max-voices 8 \
 		--output-channels 2 \
@@ -88,16 +99,16 @@ HOST_CXX   ?= clang++
 HOST_FLAGS := -std=c++20 -O2 -DTEST -DPRODUCT=WAVE -DPRODUCT_WAVE -DTINY_OPTIONAL_x64 \
               '-D_GLIBCXX_THROW_OR_ABORT(x)=throw x' $(PLAITS_DEFS) -I$(MI) $(SDK_INCLUDES)
 
-$(BUILD)/host/macro_host_test: $(ROOT)/host-test/host_test.cpp $(ROOT)/engines/macro_osc.cpp $(MI_SRCS)
+$(BUILD)/host/macro_host_test: $(ROOT)/host-test/host_test.cpp $(ROOT)/engines/macro_osc.cpp $(MI_SRCS) $(MI_HDRS) $(ROOT)/Makefile
 	@mkdir -p $(dir $@)
 	$(HOST_CXX) $(HOST_FLAGS) -w $(ROOT)/host-test/host_test.cpp $(ROOT)/engines/macro_osc.cpp $(MI_SRCS) -o $@
 
 host-test: $(BUILD)/host/macro_host_test
 	cd $(BUILD)/host && ./macro_host_test
 
-$(BUILD)/host/tuning_probe: $(ROOT)/host-test/tuning_probe.cpp $(MI_SRCS)
+$(BUILD)/host/tuning_probe: $(ROOT)/host-test/tuning_probe.cpp $(MI_SRCS) $(MI_HDRS) $(ROOT)/Makefile
 	@mkdir -p $(dir $@)
-	$(HOST_CXX) -std=c++17 -O2 -DTEST $(PLAITS_DEFS) -I$(MI) -w $^ -o $@
+	$(HOST_CXX) -std=c++17 -O2 -DTEST $(PLAITS_DEFS) -I$(MI) -w $(ROOT)/host-test/tuning_probe.cpp $(MI_SRCS) -o $@
 
 probe: $(BUILD)/host/tuning_probe
 	$(BUILD)/host/tuning_probe
