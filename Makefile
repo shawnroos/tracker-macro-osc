@@ -170,7 +170,7 @@ presets: $(BUILD)/host/macro_tool $(BUILD)/host/patch_decode
 
 # Tracker+ firmware with the wavetable tile icons: firmware/wt-icons.patch applied to the
 # tracker-ce v1.1.1 source in vendor/, built with the same toolchain. Flashing it is a separate,
-# manual step (see README, "Wavetable tile icons").
+# manual step (see docs/build.md, "Wavetable tile icons").
 FW_SRC := $(BUILD)/firmware/tracker-ce
 FW_NAME := TrackerPlus_CE_1.1.1_wticons.ptf
 firmware:

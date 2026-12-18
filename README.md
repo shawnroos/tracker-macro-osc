@@ -1,160 +1,44 @@
-# Macro Osc for Polyend Tracker CE
+# Macro Osc
 
-A `.psyn` synth engine for Tracker+ and Tracker Mini running Community Edition firmware,
-built against the CE v1.1.1 SDK. It ports the open-source Plaits macro-oscillator DSP by
-Emilie Gillet (MIT) and adds two envelopes, two wavetable LFOs and CV-style modulation routing.
-It has 24 models: virtual analog, waveshaper, FM, formant, additive, wavetable, chords, speech,
-swarm, noise, particle, inharmonic string, modal, three drums, VA with filter, phase distortion,
-three 6-op FM banks, wave terrain, string machine and chiptune.
+**24 synth models and 384 playable patches for the Polyend Tracker+ and Tracker Mini.**
+Macro Osc runs on [Tracker Community Edition v1.1.1](https://github.com/polyend/tracker-ce/releases/tag/v1.1.1). It makes every sound on the Tracker, without samples.
 
-"Mutable Instruments" and the module's name are trademarks. Following the upstream guidance,
-this port uses neither name in the UI (see `third_party/mi/NOTICE.md`).
+## Hear one note turn into a fill
 
-> **Status.** Shawn has run the engine on a Tracker+ (CE v1.1.1) through an evening of use, on
-> the builds up to `edb77b8`. The automated checks in this repository run on the Mac, through
-> the same C plugin ABI the firmware uses. Not yet run on the device as of this note: the
-> restructured build (`2be4be3` onward) and the firmware patch for the wavetable tile icons.
+[**Listen to Dungeon Run** · 12 seconds, MP3](docs/audio/dungeon-run.mp3?raw=true)
 
-## Install
+[![Dungeon Run at 120 BPM. At 0:00, eight notes take eight steps. At 0:04 they take six steps. At 0:08 they take four.](docs/audio/dungeon-run.svg)](docs/audio/dungeon-run.mp3?raw=true)
 
-1. `make` builds `build/MACRO.psyn`. `make presets` builds the 120 factory presets.
-2. With the Tracker's SD card mounted at `/Volumes/TRACKER_P`, run `make install`. It does a
-   clean build, copies the plugin to `/System/Synths/MACRO.psyn` and the presets to
-   `/System/Synths/Patches/MACRO/`, compares every file, and removes the `._` files macOS
-   leaves on the card (the Tracker would list them as patches).
-3. On the Tracker, select a synth track and choose **Macro Osc**.
+Hold one note in **24 Chiptune → Dungeon Run**. Turn **M6 · Fill** up to double the speed of the arpeggio. The notes get shorter, but the chord stays the same. For a one-bar pattern, raise M6 over the last four steps and reset it to zero on the downbeat.
 
-The plugin and its presets must be installed together: presets store parameters by position.
+Every factory patch gives M6 a different job. Each clip plays the same phrase three times, at **0%, 50% and 100%**.
 
-## Controls
+| Listen | Model | What M6 does |
+|---|---|---|
+| [Saw Pad](docs/audio/saw-pad.mp3?raw=true) | 01 Virtual Analog | **Bloom** opens up the pad and brings out the movement between the oscillators. |
+| [Banjo Roll](docs/audio/banjo-roll.mp3?raw=true) | 12 Inharm String | **Flurry** speeds up the picking and the pitch changes together. |
+| [Metal Hat](docs/audio/metal-hat.mp3?raw=true) | 16 Hi-Hat | **Rush** turns a single hit into a short roll above 50%. |
+| [Velvet Vibes](docs/audio/velvet-vibes.mp3?raw=true) | 20 6-Op FM 2 | **Shimmer** brings out the high overtones and makes them pulse faster. |
 
-The patch editor shows 8 tiles, then macros M1-M7:
+## Install on your Tracker
 
-| Tile | Controls |
+[Build the plugin and presets](docs/build.md), then back up your SD card. Copy both items from the same build:
+
+| From your computer | To the SD card |
 |---|---|
-| Osc | Model, Harmonics, Timbre, Morph, Tune, Fine |
-| Voice | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
-| Filter | The low-pass gate: Amp Mode, LPG Decay, LPG Colour |
-| Mod | Plaits Env > Pitch/Timbre/Morph (the module's internal decay envelope); then for Env 1, Env 2, LFO 1 and LFO 2: Dest A, Amount A, Dest B, Amount B |
-| Env 1 | The regular envelope: Type (ADSR, AD, AR, AD Loop), Attack, Decay, Sustain, Release. Drives the amp in LPG Gate mode |
-| Env 2 | The wavetable envelope: WT Wave, WT Duration, WT Warp X, WT Warp Y, WT Sustain. Routed to Timbre at +30% by default |
-| LFO 1 | A wavetable LFO: Wave (F 001-F 128, U 001-U 128), Rate (the Tracker's 29 tempo-synced rates, 128 steps to 1/64 step), Warp X, Warp Y, Polarity (Uni/Bi), Retrig (Free/Note) |
-| LFO 2 | The same controls |
+| `build/MACRO.psyn` | `/System/Synths/MACRO.psyn` |
+| `build/presets/MACRO/` | `/System/Synths/Patches/MACRO/` |
 
-The firmware chooses each tile's icon and label from words in the section name; a plugin
-cannot ship its own. The wavetable sections are named "WT Envelope", "WT LFO 1" and "WT LFO 2",
-which stock firmware shows as Env 2, LFO 1 and LFO 2 with the standard icons.
+Eject the card, insert it into the Tracker and select **Macro Osc** on a synth track. The standard CE firmware has everything you need.
 
-### Wavetable tile icons (optional firmware patch)
+**Upgrading?** Keep a copy of your own patches and the old bank. If a pattern uses the old M6 mapping, loading a new preset will change what that automation does.
 
-`firmware/wt-icons.patch` is a 48-line change to the CE v1.1.1 firmware that gives those three
-tiles their own icons and the labels **WT ENV**, **WTLFO 1** and **WTLFO 2**. The icons match the
-stock line style (an antialiased stroke of about 1.6 pixels) with stepped lines: an envelope
-whose decay falls in steps, and a stepped wave (`firmware/preview.png`, generated by
-`firmware/icons.py`). The patch adds two bitmaps and checks for "WT Envelope" and
-"WT LFO" before the generic "Envelope" and "LFO" rules, so any engine can use the names.
+## Make your own patch
 
-`make firmware` builds `build/firmware/TrackerPlus_CE_1.1.1_wticons.ptf` (Tracker+ only). To
-use it, copy the file to the card's `Firmware/` folder and flash it from Config > Firmware.
+Pick a model under **Osc**. Try **Main** and **Aux** under **Voice** before you start editing. On Chiptune, for example, Aux gives you the bass part.
 
-Before flashing, know what has and has not been checked:
-* The patch has not run on a Tracker. It is small and only touches the patch editor's tile
-  list and the bitmap table, but a mistake there could affect the display.
-* An unmodified v1.1.1 built here is not byte-identical to Polyend's release. It contains the
-  same text and the same build tag; it is 112 bytes smaller, of which 108 are three file paths
-  inside the compiler's C library, which differ between the macOS and Linux packages of the
-  same compiler release. The remaining machine code was not compared instruction by instruction.
-* Keep the official `TrackerPlus_CE_1.1.1.ptf` on the card to flash back.
+Choose **LPG Gate** for a pad or **LPG Ping** for a pluck. Use **Env 1** to shape the volume in Gate mode. Route a tempo-synced LFO to **Trigger** to play a repeating rhythm from a held note.
 
-**Envelopes**
-* Env 1 **ADSR**: attack, decay to sustain while held, release.
-* Env 1 **AD**: one-shot attack and decay; note length is ignored. When it drives the amp, the
-  note fades out (over Release) once the envelope has finished, even with the key held.
-* Env 1 **AR**: attack to full, hold while held, release (Sustain is ignored).
-* Env 1 **AD Loop**: attack and decay repeat while the key is held, then release.
-* Env 2 is the Tracker's WT Env: the chosen shape over WT Duration, shaped by WT Warp X/Y.
-  WT Sustain Off is one-shot; 1-99% holds at that point while the key is held and continues
-  on release. After the shape ends it holds its final point.
+[Controls and modulation](docs/controls.md) · [Build, audition and test](docs/build.md) · [Factory macro mappings](tools/performance.py)
 
-**Modulation.** Every input the hardware module takes as CV is a destination for both
-envelopes and both LFOs, through two routes each (A and B, with bipolar amounts): **Pitch**
-(V/OCT and FM, +/-24 semitones at full amount), **Harmonics**, **Timbre**, **Morph**, **Model**
-(latched at each strike, as on the module), **Level** (opens the low-pass gate; in Ping mode,
-routing Level replaces the strike, as patching LEVEL does on the module) and **Trigger** (a
-rising edge strikes the voice). Every parameter can also be a Tracker macro target.
-
-The LFO and Env 2 waves are the Tracker's wavetable envelope shapes. A plugin cannot read the
-firmware's copy, so this one rebuilds them with Polyend's generator; `make parity` checks the
-two banks match exactly. Your `/System/Envelopes/*.wav` files load into U 001-U 128 with the
-firmware's rules, once, when the patch metadata is built (if the first Macro Osc patch is
-slow to load, this is why). LFO rates follow the Tracker tempo (one step = 15 / BPM seconds).
-Unlike the Tracker's own WT LFO, a plugin cannot see the song position: Retrig = Note restarts
-the LFO on each note, Free runs on, and a Free LFO pauses while its voice sleeps.
-
-**Amp Mode**
-* **LPG Gate** (default): Env 1 drives Plaits' LEVEL input, so notes sustain and the low-pass
-  gate brightens and darkens with the envelope. A fade follows Env 1 Release, so the LPG's
-  vactrol tail (over 1.5 s at LPG Decay 50%) does not outlast it. Level modulation also goes
-  through the vactrol: for deep tremolo, set LPG Decay low.
-* **LPG Ping**: the module's classic plucked strike. Note length is ignored. LPG Decay and
-  Colour shape the sound. Long decays are long: at LPG Decay 80% the gate takes about 9 s
-  to close.
-
-Default macros: Harmonics, Timbre, Morph, LPG Decay, LPG Colour, Plaits Env > Timbre. Velocity
-scales Volume. Shift + Init Patch randomizes the patch.
-
-## Presets
-
-`tools/presets.py` defines 5 presets per model (120), each starting from what that oscillator
-does, then adding the envelopes, LFOs, routes and six macros. `make presets` encodes them,
-decodes every file with the firmware's own patch decoder, renders the decoded values through
-the engine, levels them, and writes audition WAVs with an index page to `build/presets/`.
-
-## Compatibility rules
-
-* **Instrument type ID 700** (`TYPE_ID` in the Makefile). Saved patches and projects store it.
-  With the SDK default of 0, the firmware numbers plugins in filename order, so installing or
-  removing any `.psyn` that sorts earlier would renumber this engine; in the loader source of
-  the v1.1.1 SDK, `MACRO.psyn` would also push Polyend's OXIDE from 100 to 101. (That assumes
-  the shipped firmware matches that source; unchecked on a device.) Never change the ID.
-* **Parameters are append-only.** Patches store parameters by position, and the firmware
-  appends its Voice Sleep switch after the last one. `engines/macro_params.h` is the one table
-  that defines them (52). Its layout was set on 18 Dec 2026, before any release; patches saved
-  with earlier development builds do not load correctly. The Model menu order is part of the
-  same contract.
-
-## Source layout
-
-| Path | What |
-|---|---|
-| `engines/macro_params.h` | The parameter table: IDs, ranges, defaults, formats, editor pages |
-| `engines/macro_modulators.h` | Env 1, Env 2 (wavetable envelope), the wavetable LFOs |
-| `engines/macro_osc.cpp` | The voice: notes, routing, the Plaits bridge, amp and sleep policy |
-| `third_party/mi/` | Plaits and stmlib, with the local changes listed in `PATCHES.md` |
-| `third_party/polyend/` | The Tracker's wavetable shapes, ported from the firmware source |
-| `host-test/` | A fake firmware host (`harness.h`) and the tests that run the plugin through it |
-| `tools/` | Preset builder, the plugin command-line tool it uses, patch decoder, parity and mutation checks |
-
-## Build requirements
-
-* Arm GNU Toolchain **10.3-2021.10** at `vendor/agt-10.3/` (a symlink). GCC 15 fails to
-  compile the SDK's C++ bridge.
-* A `polyend/tracker-ce` checkout at tag `v1.1.1` in `vendor/tracker-ce/`.
-
-## Tests
-
-* `make check` runs the three checks below.
-  * `make host-test`: the plugin on macOS through the firmware's C ABI. Results are measured
-    from the audio (level, pitch, strikes): every model's sound, tuning and sleep; tuning across
-    notes and Tune/Fine; both amp modes; retriggering; waking from sleep; `reset()`; each
-    envelope type; the wavetable envelope and LFOs at tempo; all 56 modulation routes; the
-    values as displayed; page and tile layout; the randomizer. It writes one WAV per model
-    to `build/host/models/`.
-  * `make parity`: the ported Tracker wavetable shapes against the firmware's own code (all
-    32,768 table entries and 5,817,600 evaluated points).
-  * `make probe`: tuning of all 24 raw Plaits models at 44.1 kHz.
-* `make mutate` breaks the engine 23 ways, one at a time, and confirms the tests fail each
-  time with the expected message.
-
-The host build uses stmlib's portable C paths (`-DTEST`); the ARM build uses inline
-`ssat`/`vsqrt` instead, which these tests do not run.
+Macro Osc uses Emilie Gillet’s Plaits DSP and stmlib, plus Polyend’s wavetable envelope shapes. See the [credits and license notices](third_party/mi/NOTICE.md).
