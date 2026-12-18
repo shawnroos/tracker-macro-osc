@@ -168,6 +168,20 @@ presets: $(BUILD)/host/macro_tool $(BUILD)/host/patch_decode
 	rm -rf $(BUILD)/presets
 	$(PYTHON) $(ROOT)/tools/presets.py
 
+# Tracker+ firmware with the wavetable tile icons: firmware/wt-icons.patch applied to the
+# tracker-ce v1.1.1 source in vendor/, built with the same toolchain. Flashing it is a separate,
+# manual step (see README, "Wavetable tile icons").
+FW_SRC := $(BUILD)/firmware/tracker-ce
+FW_NAME := TrackerPlus_CE_1.1.1_wticons.ptf
+firmware:
+	git -C $(CE) worktree remove --force $(FW_SRC) 2>/dev/null; rm -rf $(FW_SRC)
+	@mkdir -p $(BUILD)/firmware
+	git -C $(CE) worktree add --detach $(FW_SRC) HEAD
+	git -C $(FW_SRC) apply $(ROOT)/firmware/wt-icons.patch
+	$(MAKE) -C $(FW_SRC) plus TOOLCHAIN=$(TOOLCHAIN) PLUS_POSTFIX=CE_1.1.1_wticons
+	/bin/cp $(FW_SRC)/build/$(FW_NAME) $(BUILD)/firmware/$(FW_NAME)
+	@echo "Built $(BUILD)/firmware/$(FW_NAME)"
+
 install:
 	@test -d "$(SD)/System/Synths" || { echo "No $(SD)/System/Synths - is the Tracker SD card mounted?"; exit 1; }
 	$(MAKE) clean
@@ -186,4 +200,4 @@ install:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all host-test probe parity check mutate presets install clean
+.PHONY: all host-test probe parity check mutate presets firmware install clean

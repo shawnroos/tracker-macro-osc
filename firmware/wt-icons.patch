@@ -1,0 +1,110 @@
+diff --git a/core/interface/instrumentEditor/SynthPatchEditor.cpp b/core/interface/instrumentEditor/SynthPatchEditor.cpp
+index 8c51f1a..50a6c4f 100644
+--- a/core/interface/instrumentEditor/SynthPatchEditor.cpp
++++ b/core/interface/instrumentEditor/SynthPatchEditor.cpp
+@@ -1416,6 +1416,7 @@ void cInstrumentEditor::showSynthPatchSection(bool refreshList)
+         int number = 0;
+         int envCount = 1;
+         int lfoCount = 1;
++        int wtLfoCount = 1;
+ 
+         for (const auto& section : metadata.layoutFlat.sections)
+         {
+@@ -1425,7 +1426,22 @@ void cInstrumentEditor::showSynthPatchSection(bool refreshList)
+                             sectionName.c_str(),
+                             kMaxSynthListStringLen);
+ 
+-                if (sectionName.find("Amp Envelope") != std::string::npos)
++                // Wavetable envelope / LFO sections get their own tiles. Checked first: their
++                // names also contain "Envelope" and "LFO".
++                if (sectionName.find("WT Envelope") != std::string::npos)
++                {
++                    shortName = "WT ENV";
++                    number = 0;
++                    sectionImgList[idx] = kBitmapWtEnv;
++                }
++                else if (sectionName.find("WT LFO") != std::string::npos)
++                {
++                    shortName = "WTLFO";
++                    number = wtLfoCount;
++                    wtLfoCount++;
++                    sectionImgList[idx] = kBitmapWtLfo;
++                }
++                else if (sectionName.find("Amp Envelope") != std::string::npos)
+                 {
+                     shortName = "Amp Env";
+                     number = 0;
+diff --git a/core/libs/NewDisplay/display.cpp b/core/libs/NewDisplay/display.cpp
+index d5f9f04..2087bd1 100644
+--- a/core/libs/NewDisplay/display.cpp
++++ b/core/libs/NewDisplay/display.cpp
+@@ -39,6 +39,8 @@
+ #include "images/synth_filter_18x13_L4.h"
+ #include "images/synth_gear_18x18_L4.h"
+ #include "images/synth_lfo_20x13_L4.h"
++#include "images/synth_wtenv_18x14_L4.h"
++#include "images/synth_wtlfo_20x13_L4.h"
+ #include "images/synth_macro_14x14_L4.h"
+ #include "images/synth_mod_22x12_L4.h"
+ #include "images/synth_osc_20x12_L4.h"
+@@ -143,6 +145,9 @@ const strBitmap bitmaps[displayBitmapsCount] = {
+     { synth_tom_20x16_L4, 114800, 160, 20, 16, L4, 10 },
+ 
+     { synth_shaper_18x18_L4, 115000, 162, 18, 18, L4, 9 },
++
++    { synth_wtenv_18x14_L4, 115200, 126, 18, 14, L4, 9 },
++    { synth_wtlfo_20x13_L4, 115400, 130, 20, 13, L4, 10 },
+ #endif
+ };
+ 
+diff --git a/core/libs/NewDisplay/displayStructs.h b/core/libs/NewDisplay/displayStructs.h
+index c76915c..be4b94b 100644
+--- a/core/libs/NewDisplay/displayStructs.h
++++ b/core/libs/NewDisplay/displayStructs.h
+@@ -60,6 +60,9 @@ enum enDisplayBitmaps
+ 
+     kBitmapShaper,
+ 
++    kBitmapWtEnv,
++    kBitmapWtLfo,
++
+ #endif
+ 
+     displayBitmapsCount,
+diff --git a/core/libs/images/synth_wtenv_18x14_L4.h b/core/libs/images/synth_wtenv_18x14_L4.h
+new file mode 100644
+index 0000000..2132bf4
+--- /dev/null
++++ b/core/libs/images/synth_wtenv_18x14_L4.h
+@@ -0,0 +1,11 @@
++/*('file properties: ', 'resolution ', 18, 'x', 14, 'format ', 'L4', 'stride ', 9, ' total size ', 126)*/ 
++const uint8_t synth_wtenv_18x14_L4[] = {
++0,15,240,0,0,0,0,0,0,0,15,240,0,0,0,0,
++0,0,0,15,240,0,0,0,0,0,0,0,15,240,0,0,
++0,0,0,0,0,15,240,255,0,0,0,0,0,0,15,240,
++255,0,0,0,0,0,255,15,240,255,0,0,0,0,0,255,
++15,240,255,15,240,255,0,0,255,15,240,255,15,240,255,0,
++0,255,15,240,255,15,240,255,0,0,255,15,240,255,15,240,
++255,0,0,255,15,240,255,15,240,255,15,240,255,15,240,255,
++15,240,255,15,240,255,15,240,255,15,240,255,15,240,
++};
+\ No newline at end of file
+diff --git a/core/libs/images/synth_wtlfo_20x13_L4.h b/core/libs/images/synth_wtlfo_20x13_L4.h
+new file mode 100644
+index 0000000..d4a9064
+--- /dev/null
++++ b/core/libs/images/synth_wtlfo_20x13_L4.h
+@@ -0,0 +1,12 @@
++/*('file properties: ', 'resolution ', 20, 'x', 13, 'format ', 'L4', 'stride ', 10, ' total size ', 130)*/ 
++const uint8_t synth_wtlfo_20x13_L4[] = {
++0,15,240,0,0,0,0,0,0,0,0,15,240,255,0,0,
++0,0,0,0,0,15,240,255,0,0,0,0,0,0,255,15,
++240,255,0,0,0,0,0,0,255,15,240,255,0,0,0,0,
++0,0,255,15,240,255,0,0,0,0,0,0,255,15,240,255,
++15,240,255,15,240,255,0,0,0,0,0,0,255,15,240,255,
++0,0,0,0,0,0,255,15,240,255,0,0,0,0,0,0,
++255,15,240,255,0,0,0,0,0,0,255,15,240,0,0,0,
++0,0,0,0,255,15,240,0,0,0,0,0,0,0,0,15,
++240,0,
++};
+\ No newline at end of file
