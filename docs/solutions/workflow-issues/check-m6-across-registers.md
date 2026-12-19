@@ -1,5 +1,5 @@
 ---
-module: Macro Osc factory presets
+module: TRASH factory presets
 date: 2026-12-18
 problem_type: workflow_issue
 component: testing_framework

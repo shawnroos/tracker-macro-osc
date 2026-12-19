@@ -134,6 +134,7 @@ struct Patch {
   int engine;
   float decay;
   float lpg_colour;
+  float hit_time;  // Macro Osc: normalized decay for the internal modulation only.
 };
 
 struct Modulations {

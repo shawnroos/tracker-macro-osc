@@ -1,61 +1,122 @@
-# Macro Osc controls
+# TRASH controls
 
-[Back to Macro Osc](../README.md)
+[Back to TRASH](../README.md)
 
-The patch editor shows 8 tiles, then macros M1-M7:
+Start with **Saw Pad**. Open **Timbre** and change **Env 2 > Timbre** from +10% to +50%.
+To repeat the sweep, open **ENVs**, scroll to **Env 2 Loop**, select **On**, then set
+**Env 2 Rate** to **8 steps**. Hold a note. At 120 BPM the sweep repeats once a second.
 
-| Tile | Controls |
-|---|---|
-| Osc | Model, Harmonics, Timbre, Morph, Tune, Fine |
-| Voice | Output (Main / Aux / Mix / Main-L Aux-R), Volume, and the firmware's own Voice Sleep switch |
-| Filter | The low-pass gate: Amp Mode, LPG Decay, LPG Colour |
-| Mod | Plaits Env > Pitch/Timbre/Morph (the module's internal decay envelope); then for Env 1, Env 2, LFO 1 and LFO 2: Dest A, Amount A, Dest B, Amount B |
-| Env 1 | The regular envelope: Type (ADSR, AD, AR, AD Loop), Attack, Decay, Sustain, Release. Drives the amp in LPG Gate mode |
-| Env 2 | The wavetable envelope: WT Wave, WT Duration, WT Warp X, WT Warp Y, WT Sustain. Routed to Timbre at +30% by default |
-| LFO 1 | A wavetable LFO: Wave (F 001-F 128, U 001-U 128), Rate (the Tracker's 29 tempo-synced rates, 128 steps to 1/64 step), Warp X, Warp Y, Polarity (Uni/Bi), Retrig (Free/Note) |
-| LFO 2 | The same controls |
+## Patch editor
 
-## Envelopes
+| First tile | Second | Third | Fourth |
+|---|---|---|---|
+| Model | Harm | Timbre | Morph |
+| Pitch | Amp | ENVs | LFOs |
+| Voice | M1 | M2 | M3 |
+| M4 | M5 | M6 | M7 |
 
-* Env 1 **ADSR**: attack, decay to sustain while held, release.
-* Env 1 **AD**: one-shot attack and decay; note length is ignored. When it drives the amp, the
-  note fades out (over Release) once the envelope has finished, even with the key held.
-* Env 1 **AR**: attack to full, hold while held, release (Sustain is ignored).
-* Env 1 **AD Loop**: attack and decay repeat while the key is held, then release.
-* Env 2 is the Tracker's WT Env: the chosen shape over WT Duration, shaped by WT Warp X/Y.
-  WT Sustain Off is one-shot; 1-99% holds at that point while the key is held and continues
-  on release. After the shape ends it holds its final point.
+Choose what you want to change, then set an amount for **Env 1**, **Env 2**, **LFO 1** or
+**LFO 2**. Zero disconnects the source. Negative amounts reverse its effect. Each source
+can reach all seven destinations at once. A new patch starts with Env 2 moving Timbre by +30%.
 
-## Modulation
+* **Model** selects the oscillator. Modulation takes effect at the next strike.
+* **Harm**, **Timbre** and **Morph** set its three main controls.
+* **Pitch** sets Tune and Fine. Full modulation depth is 24 semitones in either direction.
+* **Amp** sets the low-pass gate, **Level** and **Trigger**. The sequencer starts the note.
+  A rising signal at Trigger strikes the voice again. Try **Dungeon Run** with LFO 1 > Trigger at zero, then restore it to hear the arpeggio.
+* **Voice** sets Output (Main, Aux, Mix or Main left/Aux right), Volume and Voice Sleep.
 
-Every input the hardware module takes as CV is a destination for both
-envelopes and both LFOs, through two routes each (A and B, with bipolar amounts): **Pitch**
-(V/OCT and FM, +/-24 semitones at full amount), **Harmonics**, **Timbre**, **Morph**, **Model**
-(latched at each strike, as on the module), **Level** (opens the low-pass gate; in Ping mode,
-routing Level replaces the strike, as patching LEVEL does on the module) and **Trigger** (a
-rising edge strikes the voice). Every parameter can also be a Tracker macro target.
+## Hit
 
-The LFO and Env 2 waves are the Tracker's wavetable envelope shapes. A plugin cannot read the
-firmware's copy, so this one rebuilds them with Polyend's generator; `make parity` checks the
-two banks match exactly. Your `/System/Envelopes/*.wav` files load into U 001-U 128 with the
-firmware's rules, once, when the patch metadata is built (if the first Macro Osc patch is
-slow to load, this is why). LFO rates follow the Tracker tempo (one step = 15 / BPM seconds).
-Unlike the Tracker's own WT LFO, a plugin cannot see the song position: Retrig = Note restarts
-the LFO on each note, Free runs on, and a Free LFO pauses while its voice sleeps.
+Use **Hit** for a quick change at the start of each note. A Trigger also restarts it.
+Turn **Hit > Pitch**, **Hit > Timbre** or **Hit > Morph** up to start above the base value,
+or down to start below it. The sound returns to the base value as Hit fades.
 
-## Amp mode
+**ENVs → Hit Time** is the last control after Env 2. **Follow Tail** links Hit to the
+**Amp → Tail** knob. Choose a time in milliseconds to set the sweep separately. The time
+is how long the sweep takes to fall to 10% of its initial depth. Pitch takes half that time.
 
-* **LPG Gate** (default): Env 1 drives Plaits' LEVEL input, so notes sustain and the low-pass
-  gate brightens and darkens with the envelope. A fade follows Env 1 Release, so the LPG's
-  vactrol tail (over 1.5 s at LPG Decay 50%) does not outlast it. Level modulation also goes
-  through the vactrol: for deep tremolo, set LPG Decay low.
-* **LPG Ping**: the module's classic plucked strike. Note length is ignored. LPG Decay and
-  Colour shape the sound. Long decays are long: at LPG Decay 80% the gate takes about 9 s
-  to close.
+Try **Wavefold Pluck**. Set **Tail** to 68% and **Hit > Timbre** to +60%. Switch **Hit Time**
+from **Follow Tail** to about 25 ms. The tone settles quickly while the note rings on.
+
+Two models use these controls differently:
+
+* **Chiptune:** **Hit > Timbre** sets the length of each arpeggio note. The centre sustains.
+  Turn either way for shorter notes. On the positive side (**+Bass**), the bass fades too.
+  On the negative side (**Lead**), only the lead fades. Hit Time still sets pitch and morph sweeps.
+* **Speech:** above one third of the Harmonics range, **Hit > Pitch** controls **Inflection**
+  and **Hit > Morph** controls **Speed**. **Hit > Timbre** still follows Hit Time.
+
+## Envelopes and LFOs
+
+**ENVs** lists Env 1, Env 2 and Hit Time. **LFOs** lists LFO 1 then LFO 2.
+**Parentheses** mark a stored setting that the current patch doesn't use. For example,
+choose Sine and the Frame value appears in parentheses. Switch back to a wavetable
+and the same frame works again. You can edit the value in either case.
+
+Stock CE keeps all rows visible. It refreshes a value when you select its row and the
+whole list when you reopen the section. The labels reflect the patch settings, not
+live modulation or macro movements.
+
+Both envelopes offer **ADSR**, **AD** and **AR** as well as every LFO wave.
+**Loop** is a separate switch for each envelope. It repeats the shape while you hold the note.
+
+| Wave | Loop off | Loop on |
+|---|---|---|
+| ADSR | Attack, decay to Sustain, hold, release | Attack, decay to Sustain, release and repeat without holding |
+| AD | One attack and decay, even on a short note | Repeat attack and decay. Release on note-off |
+| AR | Attack, hold at full level, release | Alternate attack and release |
+| Classic or WT | Play once over Duration. Optional Hold pauses at 1–99% until note-off | Repeat over Duration (Rate = Free) or at a synced Rate. Ignore Hold |
+
+Stage envelopes use their own times, not Rate. In Follow Env 1 mode, Env 1 also controls amplitude.
+On a one-shot wave the amp fades at note-off or at the end of the wave, whichever comes first.
+Env 2 can hold its final value as a modulation source. A looping wave stops on note-off.
+
+### Wave and Frame
+
+* **Classic**: Sine, Triangle, Saw Up, Saw Down, Square or Sample & Hold (eight random steps per cycle). Ignore Frame.
+* **WT**: choose Decay, Hump & Bell, Bounce, Pulses, Skew Triangle, Damped, Chirp or Steps.
+  Choose **Frame** 1–16 within the family. For example, WT Pulses frame 10 is F 058, eight narrow pulses.
+* **User**: select a group of 16 slots, then its frame. User 017–032 frame 1 is U 017.
+  CE-compatible WAVs load once from `/System/Envelopes/` when the plugin builds its metadata.
+  Empty slots use generated shapes. `make parity` checks the generated bank against CE.
+
+**Warp X** changes timing within a wave. **Warp Y** bends its level curve; −7 inverts it.
+LFO **Polarity** selects unipolar (0 to 1) or bipolar (−1 to 1). **Retrig** = Note restarts
+the LFO per note. Free continues between notes but pauses when the voice sleeps.
+The plugin receives tempo, not song position.
+
+**Rate** has 33 synced lengths, from 512 steps to 1/64 step. One step lasts 15 / BPM seconds.
+At 120 BPM, 192, 256, 384 and 512 steps last 24, 32, 48 and 64 seconds respectively.
+
+### Patches to try
+
+* **Gate Runner** and **Tunnel Pulse** loop a WT shape on Env 1 at two and three steps respectively.
+* **Glass Pad** uses a second AR envelope for a slower rise in Harmonics. **Wah Lead** uses AD to move Morph at the start of the note.
+* **Swell Strings** repeats a four-second Env 2 sweep. **Tidal Lock** layers a 12-step sine envelope over two LFOs.
+* **Stepped Table** and **Random Filter** use built-in Sample & Hold instead of relying on the contents of a user slot.
+* **Ice Pad**, **Asym Drone**, **Drone Tunnel** and **Terrain Pad** use the four longest LFO rates.
+
+## Amp
+
+* **Follow Env 1** (default): Env 1 opens the low-pass gate. **Level** modulation adds to
+  Env 1. **Env 1 Release** controls the final fade, even for one-shot shapes.
+* **Pluck**: the gate opens once per strike and closes on its own. Hold the key or tap it
+  for the same decay. If you set any **Level** amount, the display reads **Pluck via Level**.
+  The routed signal replaces the automatic strike. Set all four Level amounts to zero
+  to restore it.
+
+**Tail** sets how long the gate rings. **Brightness** changes how much high end you hear
+as it closes. For deep tremolo, use a short Tail.
+
+Inharm String, Modal, the drums, the three 6-Op FM models and Chiptune shape their own
+volume. They bypass the low-pass gate. On these models, **Hit only** means Tail still
+sets the timing of a linked Hit. If you route modulation to Model, the gate controls
+stay available because the next strike can switch oscillators.
 
 ## Macros
 
-A new patch starts with these macros: Harmonics, Timbre, Morph, LPG Decay, LPG Colour, Plaits Env > Timbre. Velocity
+A new patch starts with these macros: Harmonics, Timbre, Morph, Tail, Brightness, Hit > Timbre. Velocity
 scales Volume. Shift + Init Patch randomizes the patch.
 
 Each model folder has six Core presets and ten Showcase presets. On Showcase patches,
@@ -86,5 +147,4 @@ but the chord stays the same.
 | Speak Sequence | Babble | Speed up the syllables and change the vocal tone. |
 | Bowed Metal | Tension | Increase inharmonicity and bow movement. |
 
-M6 replaces the previous Octave, LPG or Pitch Bend assignment. Keep the original patches
-for songs that automate those controls. See the [full list of mappings](../tools/performance.py).
+See the [full list of mappings](../tools/performance.py).

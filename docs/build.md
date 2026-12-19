@@ -1,6 +1,6 @@
-# Build Macro Osc
+# Build TRASH
 
-[Back to Macro Osc](../README.md)
+[Back to TRASH](../README.md)
 
 ## Build on macOS
 
@@ -25,7 +25,7 @@ make presets
 ```
 
 [Copy both to the SD card](../README.md#install-on-your-tracker). The preset ZIP contains
-the `MACRO/` patch folder only. It does not include the plugin.
+the `TRASH/` patch folder only. The plugin is `build/TRASH.psyn`, separate from `build/presets/TRASH-384.zip`.
 
 > **Warning:** `make install` replaces the factory folder with `rsync --delete`.
 > It removes personal patches from that folder and overwrites files with matching names.
@@ -48,10 +48,10 @@ The next run replaces that directory.
 | Command | What it checks |
 |---|---|
 | `make check` | Runs the host tests, tuning probe and wavetable comparison. |
-| `make host-test` | Exercises the plugin through the firmware C ABI, including all 56 modulation routes, envelopes, retriggering, voice sleep and editor layout. Writes WAVs to `build/host/models/`. |
+| `make host-test` | Exercises the plugin through the firmware C ABI, including all 28 modulation routes, envelopes, independent Hit timing, retriggering, voice sleep and context-sensitive editor values. Writes WAVs to `build/host/models/`. |
 | `make probe` | Measures tuning for all 24 models at 44.1 kHz. |
 | `make parity` | Compares 32,768 wavetable entries and 5,817,600 evaluation points with CE. |
-| `make mutate` | Introduces 23 faults one at a time and checks that each fails the expected test. |
+| `make mutate` | Introduces faults one at a time and checks that each fails the expected test. |
 
 The host uses stmlib’s portable C paths. Check the ARM build on the Tracker for live
 automation, polyphony and processor load.
@@ -61,10 +61,10 @@ automation, polyphony and processor load.
 Keep instrument type ID **700**. The firmware assigns IDs to type-zero plugins in
 filename order. Adding another plugin can change those IDs and break saved projects.
 
-Keep the model menu order and the 52 parameter positions in
-[`macro_params.h`](../engines/macro_params.h). Append new parameters only.
-The firmware adds Voice Sleep after the last parameter. Earlier development patches
-with a different layout need regeneration.
+The plugin defines 81 parameters in [macro_params.h](../engines/macro_params.h).
+Hit Time is ID 80. The firmware adds Voice Sleep at ID 81. Patches and macro targets store parameter IDs,
+not names. If you change their order, regenerate the bank and install it with the matching
+plugin. Older development patches are incompatible with this layout.
 
 ## Source map
 
@@ -80,6 +80,6 @@ with a different layout need regeneration.
 
 ## Wavetable tile icons
 
-Macro Osc uses the standard CE icons. The separate [Tracker+ icon experiment](../firmware/)
+TRASH uses the standard CE icons. The separate [Tracker+ icon experiment](../firmware/)
 changes the firmware, not the plugin. Neither `make` nor `make presets` builds it.
 The custom firmware has not been verified on hardware. Use the standard CE release for normal use.

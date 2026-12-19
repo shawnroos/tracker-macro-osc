@@ -156,7 +156,10 @@ void Voice::Render(
   const float short_decay = (200.0f * kBlockSize) / kSampleRate *
       SemitonesToRatio(-96.0f * patch.decay);
 
-  decay_envelope_.Process(short_decay * 2.0f);
+  // Macro Osc: reuse the gate coefficient unless Hit has its own time.
+  const float hit_decay = patch.hit_time == patch.decay ? short_decay :
+      (200.0f * kBlockSize) / kSampleRate * SemitonesToRatio(-96.0f * patch.hit_time);
+  decay_envelope_.Process(hit_decay * 2.0f);
 
   float compressed_level = 1.3f * modulations.level / (0.3f + fabsf(modulations.level));
   CONSTRAIN(compressed_level, 0.0f, 1.0f);

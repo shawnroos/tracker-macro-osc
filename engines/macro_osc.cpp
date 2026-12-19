@@ -1,11 +1,11 @@
-// MACRO - "Macro Osc" synth engine for Polyend Tracker Community Edition (.psyn).
+// TRASH synth engine for Polyend Tracker Community Edition (.psyn).
 //
 // A port of the Plaits macro-oscillator DSP by Emilie Gillet (MIT License; see
 // third_party/mi/NOTICE.md). Each Tracker voice owns one complete Plaits voice with all 24
 // models and its own 16 KB engine RAM.
 //
 //   macro_params.h      the parameter table: IDs, ranges, defaults, formats, editor pages
-//   macro_modulators.h  Env 1, Env 2 (wavetable envelope) and the wavetable LFOs
+//   macro_modulators.h  the four modulation sources
 //   this file           the voice: notes, modulation routing, the Plaits bridge, amp and sleep
 //
 // How the voice drives Plaits:
@@ -15,7 +15,7 @@
 //    parameter values are read once per Plaits block.
 //  * Notes drive Plaits' TRIGGER input, so its internal decay envelope modulates FM, Timbre and
 //    Morph by their amounts, as on the module with a trigger patched.
-//  * Env 1, Env 2 and the LFOs reach every input the module takes as CV, through two routes each.
+//  * Env 1, Env 2 and the LFOs reach every input the module takes as CV, with a depth per destination.
 //  * The DSP runs at exactly 44.1 kHz (PLAITS_SAMPLE_RATE). See third_party/mi/PATCHES.md.
 
 #include "macro_params.h"
@@ -103,11 +103,11 @@ struct TriggerInput
 
 // Amp policy: what drives Plaits' LEVEL input, the fade applied after Plaits, and when the
 // voice may sleep.
-//   LPG Gate: Env 1 opens the low-pass gate (plus any CV routed to Level). With LEVEL patched,
-//             Plaits' LPG closes like a vactrol, with a tail set by LPG Decay (over 1.5 s at
+//   Follow Env 1: Env 1 opens the low-pass gate (plus any CV routed to Level). With LEVEL patched,
+//             Plaits' LPG closes like a vactrol, with a tail set by Tail (over 1.5 s at
 //             50%), so a fade after Plaits follows Env 1 Release instead. It starts at note-off,
 //             or when a one-shot (AD) Env 1 has finished. The voice sleeps when it reaches zero.
-//   LPG Ping: Plaits' own strike. Routing a CV to Level patches the input instead, as on the
+//   Pluck: Plaits' own strike. Routing a CV to Level patches the input instead, as on the
 //             module. The voice sleeps when the LPG has closed, or, for models that bypass the
 //             LPG, when they have gone quiet.
 struct AmpStage
@@ -347,16 +347,16 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         auto set = [&](Id id, float val)
         { patch.setParamValue(*id, val, Patch::ParamChangeSource::kPatchAssign); };
 
-        // Tune, Fine, Volume, Output, Amp Mode and the modulators stay as the user set them.
+        // Tune, Fine, Volume, Output, Mode and the modulators stay as the user set them.
         set(Id::kModel, static_cast<float>(rng.rangeInt(0, static_cast<int>(kModelNames.size()) - 1)));
         set(Id::kHarmonics, rng.range(0.0f, 1.0f));
         set(Id::kTimbre, rng.range(0.1f, 0.9f));
         set(Id::kMorph, rng.range(0.1f, 0.9f));
-        set(Id::kPlaitsEnvPitch, rng.chance(0.25f) ? rng.range(-0.4f, 0.4f) : 0.0f);
-        set(Id::kPlaitsEnvTimbre, rng.chance(0.5f) ? rng.range(-0.6f, 0.6f) : 0.0f);
-        set(Id::kPlaitsEnvMorph, rng.chance(0.4f) ? rng.range(-0.6f, 0.6f) : 0.0f);
-        set(Id::kLpgDecay, rng.range(0.2f, 0.85f));
-        set(Id::kLpgColour, rng.range(0.0f, 1.0f));
+        set(Id::kHitPitch, rng.chance(0.25f) ? rng.range(-0.4f, 0.4f) : 0.0f);
+        set(Id::kHitTimbre, rng.chance(0.5f) ? rng.range(-0.6f, 0.6f) : 0.0f);
+        set(Id::kHitMorph, rng.chance(0.4f) ? rng.range(-0.6f, 0.6f) : 0.0f);
+        set(Id::kTail, rng.range(0.2f, 0.85f));
+        set(Id::kBrightness, rng.range(0.0f, 1.0f));
         set(Id::kEnv1Attack, rng.chance(0.75f) ? rng.range(0.0f, 0.02f) : rng.expRange(0.02f, 0.8f));
         set(Id::kEnv1Decay, rng.expRange(0.08f, 1.5f));
         set(Id::kEnv1Sustain, rng.range(0.3f, 1.0f));
@@ -393,9 +393,9 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
             macro(0, Id::kHarmonics);
             macro(1, Id::kTimbre);
             macro(2, Id::kMorph);
-            macro(3, Id::kLpgDecay);
-            macro(4, Id::kLpgColour);
-            macro(5, Id::kPlaitsEnvTimbre);
+            macro(3, Id::kTail);
+            macro(4, Id::kBrightness);
+            macro(5, Id::kHitTimbre);
             macros[*Patch::SystemMacroId::kVelocity].modifiers = { { *Id::kVolume, 1.0f } };
         };
         metadata.outputChannels = Patch::Metadata::OutputChannels::kStereo;
@@ -412,7 +412,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
     template<int... Is>
     static void addParams(sdk::ParamHelper<MacroOscVoice>& helper, std::integer_sequence<int, Is...>)
     {
-        (helper.addParam(Is, toMetadata(kParams[Is]), StoreParam<Is>{}), ...);
+        (helper.addParam(Is, toMetadata(static_cast<Id>(Is)), StoreParam<Is>{}), ...);
     }
 
     float value(Id id) const { return params[static_cast<int>(id)]; }
@@ -424,24 +424,41 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
     }
     Lfo::Shape lfoShape(int n) const
     {
-        return { .wave = choice(forLfo(n, Id::kLfo1Wave)),
-                 .rate = choice(forLfo(n, Id::kLfo1Rate)),
-                 .warpX = choice(forLfo(n, Id::kLfo1WarpX)),
-                 .warpY = choice(forLfo(n, Id::kLfo1WarpY)),
-                 .bipolar = choice(forLfo(n, Id::kLfo1Polarity)) != 0 };
+        auto setting = [&](Id id) { return choice(forLfo(n, id)); };
+        return { .wave = waveCode(setting(Id::kLfo1Wave), setting(Id::kLfo1Frame)),
+                 .rate = setting(Id::kLfo1Rate),
+                 .warpX = setting(Id::kLfo1WarpX),
+                 .warpY = setting(Id::kLfo1WarpY),
+                 .bipolar = setting(Id::kLfo1Polarity) != 0 };
+    }
+
+    EnvelopeSource::Shape envelopeShape(bool second) const
+    {
+        const int shape = choice(second ? Id::kEnv2Wave : Id::kEnv1Wave);
+        const bool useWave = shape >= 3;
+        return {
+            .useWave = useWave,
+            .stages = { useWave ? EnvType::kAdsr : static_cast<EnvType>(shape),
+                        value(second ? Id::kEnv2Attack : Id::kEnv1Attack),
+                        value(second ? Id::kEnv2Decay : Id::kEnv1Decay),
+                        value(second ? Id::kEnv2Sustain : Id::kEnv1Sustain),
+                        value(second ? Id::kEnv2Release : Id::kEnv1Release),
+                        choice(second ? Id::kEnv2Loop : Id::kEnv1Loop) != 0 },
+            .wave = useWave ? waveCode(shape - 3, choice(second ? Id::kEnv2Frame : Id::kEnv1Frame)) : 0,
+            .warpX = choice(second ? Id::kEnv2WarpX : Id::kEnv1WarpX),
+            .warpY = choice(second ? Id::kEnv2WarpY : Id::kEnv1WarpY),
+            .duration = value(second ? Id::kEnv2Duration : Id::kEnv1Duration),
+            .sustain = static_cast<float>(choice(second ? Id::kEnv2Hold : Id::kEnv1Hold)) * 0.01f,
+            .rate = choice(second ? Id::kEnv2Rate : Id::kEnv1Rate),
+        };
     }
 
     void renderPlaitsBlock()
     {
         const float dt = kPlaitsBlockSeconds;
-
-        // Modulators, then the sum of what is routed to each CV input.
-        const auto env1Type = static_cast<EnvType>(choice(Id::kEnv1Type));
-        env1.tick(dt, gate,
-                  { env1Type, value(Id::kEnv1Attack), value(Id::kEnv1Decay), value(Id::kEnv1Sustain), value(Id::kEnv1Release) });
-        env2.tick(dt, gate,
-                  { choice(Id::kEnv2Wave), value(Id::kEnv2Duration), choice(Id::kEnv2WarpX), choice(Id::kEnv2WarpY),
-                    static_cast<float>(choice(Id::kEnv2Sustain)) * 0.01f });
+        const bool gateMode = choice(Id::kAmpMode) == static_cast<int>(AmpMode::kGate);
+        env1.tick(dt, gate, tempoBpm, envelopeShape(false));
+        env2.tick(dt, gate, tempoBpm, envelopeShape(true));
         const float sources[kModSources] = {
             env1.level,
             env2.level,
@@ -450,13 +467,18 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         };
         float cv[static_cast<int>(ModDest::kCount)] = {};
         unsigned routedMask = 0;
-        for (int route = 0; route < kNumRoutes; ++route)
+        for (int dest = 0; dest < static_cast<int>(ModDest::kCount); ++dest)
         {
-            const int dest = choice(routeDest(route));
-            const float amount = value(routeAmount(route));
-            cv[dest] += amount * sources[route / kRoutesPerSource];
-            if (amount != 0.0f)
+            // Stop free-running LFOs from sustaining Ping after note-off.
+            // Finite envelope strikes (e.g. Metal Hat) may still complete.
+            const bool stopLfos = !gate && !gateMode &&
+                (dest == static_cast<int>(ModDest::kTrigger) || dest == static_cast<int>(ModDest::kLevel));
+            for (int src = 0; src < kModSources; ++src)
             {
+                if (stopLfos && src >= 2) break;
+                const float amount = params[depthIndex(dest, src)];
+                if (amount == 0.0f) continue;
+                cv[dest] += amount * sources[src];
                 routedMask |= 1u << dest;
             }
         }
@@ -469,20 +491,22 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         plaitsPatch.harmonics = value(Id::kHarmonics);
         plaitsPatch.timbre = value(Id::kTimbre) + cvFor(ModDest::kTimbre); // Plaits clamps after its own env
         plaitsPatch.morph = value(Id::kMorph) + cvFor(ModDest::kMorph);
-        plaitsPatch.frequency_modulation_amount = value(Id::kPlaitsEnvPitch);
-        plaitsPatch.timbre_modulation_amount = value(Id::kPlaitsEnvTimbre);
-        plaitsPatch.morph_modulation_amount = value(Id::kPlaitsEnvMorph);
-        plaitsPatch.decay = value(Id::kLpgDecay);
-        plaitsPatch.lpg_colour = value(Id::kLpgColour);
+        plaitsPatch.frequency_modulation_amount = value(Id::kHitPitch);
+        plaitsPatch.timbre_modulation_amount = value(Id::kHitTimbre);
+        plaitsPatch.morph_modulation_amount = value(Id::kHitMorph);
+        plaitsPatch.decay = value(Id::kTail);
+        const int time = choice(Id::kHitTime);
+        plaitsPatch.hit_time = time == 0 ? plaitsPatch.decay : hitSetting(time);
+        plaitsPatch.lpg_colour = value(Id::kBrightness);
         plaitsMods.harmonics = cvFor(ModDest::kHarmonics);
         plaitsMods.engine = cvFor(ModDest::kModel);
         plaitsMods.trigger = trigger.next(gate, isRouted(ModDest::kTrigger), cvFor(ModDest::kTrigger)) ? 1.0f : 0.0f;
         plaitsMods.trigger_patched = true;
 
         const AmpStage::Input ampInput{
-            .gateMode = choice(Id::kAmpMode) == static_cast<int>(AmpMode::kGate),
+            .gateMode = gateMode,
             .keyHeld = gate,
-            .releasing = (env1Type == EnvType::kAd) ? env1.idle() : !gate,
+            .releasing = env1.releasing,
             .env1Level = env1.level,
             .releaseSeconds = value(Id::kEnv1Release),
             .levelCv = cvFor(ModDest::kLevel),
@@ -522,8 +546,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
     std::array<float, plaits::kBlockSize> auxFifo{};
     size_t readPos = plaits::kBlockSize;
 
-    Envelope env1;
-    WtEnvelope env2;
+    EnvelopeSource env1, env2;
     std::array<Lfo, 2> lfo{};
     TriggerInput trigger;
     AmpStage amp;

@@ -241,7 +241,7 @@ inline bool loadUserSlot(const PsynHostApi* host, const char* path, int slot)
 // else /System; the plugin finds the active root by reading one byte of its own .psyn there,
 // so it probes only one folder. Worst case is 2 + 128 + 99 probes when no files exist
 // (3-digit names, plus unpadded names for 1-99; from 100 up the two spellings coincide).
-inline int scanUserSlots(const PsynHostApi* host, const char* selfFileName = "MACRO.psyn")
+inline int scanUserSlots(const PsynHostApi* host, const char* selfFileName = "TRASH.psyn")
 {
     if (g_userScanned || host == nullptr) return 0;
     g_userScanned = true;

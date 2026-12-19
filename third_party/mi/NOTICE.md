@@ -16,7 +16,7 @@ Local changes are listed in `PATCHES.md`.
 > The name "Mutable Instruments" should not be used on any of the derivative works you create from these files.
 > We do not recommend you to keep the original name of the Mutable Instruments module for your derivative works.
 
-So this engine ships as **"Macro Osc"** (code name `MACRO`). The upstream module name is not used in any user-facing text.
+This engine ships as **TRASH**. The upstream module name identifies the source of the DSP, not the plugin.
 
 # Third-party code: Polyend Tracker CE wavetable envelope shapes
 

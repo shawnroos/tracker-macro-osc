@@ -47,6 +47,8 @@ void FMEngine::Init(BufferAllocator* allocator) {
   previous_amount_ = 0.0f;
   previous_feedback_ = 0.0f;
   previous_sample_ = 0.0f;
+  // Macro Osc: plugin voices are allocated from reused storage, not static RAM.
+  carrier_fir_ = sub_fir_ = 0.0f;
 }
 
 void FMEngine::Reset() {

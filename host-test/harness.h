@@ -1,4 +1,4 @@
-// A fake Tracker host for running the Macro Osc plugin natively, through the same C ABI
+// A fake Tracker host for running the TRASH plugin natively, through the same C ABI
 // (PsynPluginApi) the firmware uses, plus what the tests and tools share: a voice Session,
 // note phrases, WAV output and a few measurements.
 
@@ -16,6 +16,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <unistd.h>
 
 extern "C" const PsynPluginApi* psyn_plugin_entry(const PsynHostApi* host);
 
@@ -56,6 +57,7 @@ struct Plugin
     std::map<int, ParamInfo> params;
     std::vector<std::string> flatSections; // names, in tile order
     std::vector<int> flatSectionSizes;     // params per section
+    std::vector<std::vector<int>> flatIds;
 
     int id(const std::string& name) const
     {
@@ -74,7 +76,7 @@ namespace detail
 inline Plugin g_plugin;
 inline std::map<int, float> g_patchValues; // the host's "patch": what randomize_patch writes to
 inline int g_patchHandle = 0;              // an opaque host patch pointer
-inline const char* const kSdRoot = "/tmp/macro-host-sd"; // stands in for the SD card root
+inline char kSdRoot[] = "/tmp/macro-host-sd.XXXXXX"; // one per test process
 
 inline void* slotAlloc(size_t size, size_t align)
 {
@@ -98,8 +100,10 @@ inline void metaSetParam(void*, int id, const PsynParamDesc* d)
     g_plugin.params[id] = { d->display_name ? d->display_name : "?", d->default_value, d->min_value, d->max_value,
                             d->is_enum != 0 };
 }
-inline void metaAddFlatSection(void*, const char* name, const char*, const PsynLayoutElement*, int count)
+inline void metaAddFlatSection(void*, const char* name, const char*, const PsynLayoutElement* elements, int count)
 {
+    auto& ids = g_plugin.flatIds.emplace_back();
+    for (int i = 0; i < count; ++i) ids.push_back(elements[i].id);
     g_plugin.flatSections.push_back(name ? name : "");
     g_plugin.flatSectionSizes.push_back(count);
 }
@@ -177,12 +181,13 @@ inline const Plugin& loadPlugin(void (*prepareSdCard)(const std::string& root) =
         std::printf("FAIL: plugin entry returned null\n");
         std::exit(1);
     }
-    std::system((std::string("rm -rf '") + detail::kSdRoot + "' && mkdir -p '" + detail::kSdRoot + "'").c_str());
+    if (!mkdtemp(detail::kSdRoot)) std::abort();
     if (prepareSdCard)
     {
         prepareSdCard(detail::kSdRoot);
     }
     plugin.api->create_metadata(&detail::g_patchHandle, &detail::g_patchHandle);
+    std::system((std::string("rm -rf '") + detail::kSdRoot + "'").c_str());
     return plugin;
 }
 
@@ -320,7 +325,7 @@ class Session
         plugin.api->voice_set_patch(voice, &detail::g_patchHandle);
         std::map<int, float> values;
         for (const auto& [id, info] : plugin.params) values[id] = info.def;
-        if (defaults == Defaults::kDry) values[plugin.id("Env 2 Amount A")] = 0.0f;
+        if (defaults == Defaults::kDry) values[plugin.id("Env 2 > Timbre")] = 0.0f;
         for (const auto& [name, v] : overrides)
         {
             CHECK(plugin.id(name) >= 0, "no param named %s", name.c_str());

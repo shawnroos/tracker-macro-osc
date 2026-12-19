@@ -73,7 +73,7 @@ int main()
     patch.timbre = 0.5f;
     patch.morph = 0.5f;
     patch.engine = engine;
-    patch.decay = 0.7f;
+    patch.decay = patch.hit_time = 0.7f;
     patch.lpg_colour = 0.5f;
 
     Modulations mod{};

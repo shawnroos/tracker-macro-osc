@@ -1,10 +1,11 @@
-// Macro Osc host tests: the plugin running natively through the firmware's C ABI.
+// TRASH host tests: the plugin running natively through the firmware's C ABI.
 // Exits non-zero when any check fails. Writes one WAV per model to ./models/ and ./demo.wav.
 //
 // Results are measured from the audio (level, pitch, strikes), so each check can be shown to
 // fail by breaking the engine; README.md lists the mutations that were tried.
 
 #include "harness.h"
+#include "stmlib/utils/random.h"
 
 #include <chrono>
 #include <sys/stat.h>
@@ -16,14 +17,11 @@ namespace
 {
 
 // Parameter values by their menu position, to keep the tests readable.
-constexpr float kPing = 1;                                               // Amp Mode
-constexpr float kPitch = 1, kModel = 5, kLevel = 6, kTrigger = 7;        // route destinations
-constexpr float kAdsr = 0, kAd = 1, kAr = 2, kAdLoop = 3;                // Env 1 Type
+constexpr float kPing = 1;                                               // Mode
+constexpr float kAdsr = 0, kAd = 1, kAr = 2;                            // Envelope Wave
 constexpr float kUni = 0, kBi = 1, kPerNote = 1;                         // LFO Polarity, Retrig
-constexpr float kGatePulses = 48; // wave F 049: 1 for the 1st and 3rd quarters, 0 for the 2nd and 4th
-constexpr float kRamp = 79;       // wave F 080: rises almost linearly, then drops to 0 at 95%
-constexpr float kUser1 = 128;     // wave U 001
-constexpr float k8Steps = 8, k16Steps = 6; // LFO Rate: 1 s and 2 s per cycle at 120 BPM
+constexpr float kPulses = 9, kUser = 14;                               // LFO wave families
+constexpr float k8Steps = 12, k16Steps = 10;                            // 1 s and 2 s at 120 BPM
 
 Overrides with(Overrides base, const Overrides& extra)
 {
@@ -58,22 +56,24 @@ void putUserWavetableOnCard(const std::string& root)
 void testMetadata(const Plugin& plugin)
 {
     std::printf("[metadata] parameters, pages, tile names\n");
-    CHECK(plugin.params.size() == 52, "expected 52 params, got %zu", plugin.params.size());
+    CHECK(plugin.params.size() == 81, "expected 81 params, got %zu", plugin.params.size());
     for (const auto& [id, p] : plugin.params)
     {
         std::printf("  %2d %-19s def=%-7g range=[%g, %g]%s\n", id, p.name.c_str(), p.def, p.min, p.max, p.isEnum ? " stepped" : "");
         CHECK(p.def >= p.min && p.def <= p.max, "%s default outside range", p.name.c_str());
     }
-    CHECK(plugin.params.at(plugin.id("Env 2 Dest A")).def == 3.0f &&
-            std::fabs(plugin.params.at(plugin.id("Env 2 Amount A")).def - 0.3f) < 1e-3f,
+    CHECK(std::fabs(plugin.params.at(plugin.id("Env 2 > Timbre")).def - 0.3f) < 1e-3f,
           "default Env 2 -> Timbre (+30%%) route missing");
 
     // Values as the Tracker displays them.
     const std::pair<std::pair<const char*, float>, const char*> shown[] = {
-        { { "Model", 7 }, "Speech" },          { { "Env 1 Type", 3 }, "AD Loop" },   { { "LFO 1 Wave", 17 }, "F 018" },
-        { { "Env 2 WT Wave", 128 }, "U 001" }, { { "LFO 1 Rate", 6 }, "16 steps" },  { { "LFO 2 Warp X", 3 }, "+3" },
-        { { "Env 2 WT Warp Y", -2 }, "-2" },   { { "Env 2 WT Sustain", 0 }, "Off" }, { { "Env 2 WT Sustain", 40 }, "40%" },
-        { { "LFO 1 Polarity", 1 }, "Bi" },     { { "Env 1 Dest A", 7 }, "Trigger" },
+        { { "Model", 7 }, "Speech" }, { { "Env 1 Wave", kAd }, "AD" }, { { "LFO 1 Wave", kPulses }, "WT Pulses" },
+        { { "Env 1 Wave", 3 }, "Sine" }, { { "Env 2 Wave", 12 }, "WT Pulses" }, { { "Env 2 Loop", 1 }, "On" },
+        { { "LFO 1 Frame", 15 }, "16 / 16" }, { { "LFO 2 Wave", 5 }, "Sample & Hold" },
+        { { "LFO 1 Rate", 0 }, "512 steps" }, { { "Env 1 Rate", 33 }, "(1/64 step)" },
+        { { "LFO 1 Wave", kUser }, "User 001-016" }, { { "LFO 1 Rate", 10 }, "16 steps" },  { { "LFO 2 Warp X", 3 }, "+3" },
+        { { "Env 2 Warp Y", -2 }, "-2" },   { { "Env 2 Hold", 0 }, "Off" }, { { "Env 2 Hold", 40 }, "40%" },
+        { { "LFO 1 Polarity", 1 }, "Bi" },
     };
     for (const auto& [input, want] : shown)
     {
@@ -84,48 +84,128 @@ void testMetadata(const Plugin& plugin)
     // The patch editor (SynthPatchEditor.cpp) shows the flat sections on a 4x4 grid, then macro
     // tiles M1-M7. It picks each tile's icon and label from keywords in the section name.
     const auto& sections = plugin.flatSections;
-    const std::vector<std::string> wantOrder = { "Oscillator", "Voice",       "LPG Filter", "Modulation",
-                                                 "Envelope 1", "WT Envelope", "WT LFO 1",   "WT LFO 2" };
-    CHECK(sections == wantOrder, "tile order is not Osc Voice Filter Mod / Env 1, WT Env, WT LFO 1, WT LFO 2");
-    CHECK(sections.size() <= 9, "%zu sections; with 7 macro tiles the 16-tile grid fits 9", sections.size());
-    int envCount = 0, lfoCount = 0, wtLfoCount = 0, gears = 0;
-    std::printf("  tiles:");
+    const std::vector<std::string> wantOrder = { "Model", "Harmonics", "Timbre", "Morph", "Pitch",
+                                                   "Amplifier", "ENVs", "Low frequency", "Voice" };
+    CHECK(sections == wantOrder, "wrong section order or missing Voice tile");
+    CHECK(sections.size() + 7 == 16, "the patch grid must fit all seven macro tiles");
+    // The firmware adds Voice Sleep to these two controls.
+    const std::vector<int> voice = { plugin.id("Output"), plugin.id("Volume") };
+    CHECK(plugin.flatIds.at(8) == voice, "Voice must contain only Output and Volume before Voice Sleep");
+    std::map<int, int> shownIds;
     for (size_t i = 0; i < sections.size(); ++i)
     {
-        const std::string& n = sections[i];
-        // The label rules of SynthPatchEditor.cpp, first match wins. Firmware with the WT icon
-        // patch (firmware/) checks "WT Envelope" and "WT LFO" before these.
-        std::string stock;
-        if (n.find("Envelope") != std::string::npos) stock = "Env " + std::to_string(++envCount);
-        else if (n.find("Filter") != std::string::npos) stock = "Filter";
-        else if (n.find("Voice") != std::string::npos) stock = "Voice";
-        else if (n.find("LFO") != std::string::npos) stock = "LFO " + std::to_string(++lfoCount);
-        else if (n.find("Modulation") != std::string::npos) stock = "Mod";
-        else if (n.find("Oscillator") != std::string::npos) stock = "Osc";
-        else ++gears;
-        std::string patched = stock;
-        if (n.find("WT Envelope") != std::string::npos) patched = "WT ENV";
-        else if (n.find("WT LFO") != std::string::npos) patched = "WTLFO " + std::to_string(++wtLfoCount);
-        std::printf(patched == stock ? " [%s]" : " [%s, patched firmware: %s]", stock.c_str(), patched.c_str());
-        CHECK(patched.size() <= 7, "tile label \"%s\" does not fit the grid's 7 characters", patched.c_str());
-        // The list arrays hold 30 params and are not bounds-checked; the loader adds Voice Sleep to "Voice".
-        const int limit = n == "Voice" ? 29 : 30;
-        CHECK(plugin.flatSectionSizes[i] <= limit, "section [%s] has %d params (the firmware list holds %d)", n.c_str(),
-              plugin.flatSectionSizes[i], limit);
+        CHECK(plugin.flatSectionSizes[i] + (sections[i] == "Voice") <= 30, "section %s exceeds list", sections[i].c_str());
+        for (int id : plugin.flatIds[i]) ++shownIds[id];
     }
-    std::printf("\n");
-    CHECK(gears == 0, "%d sections match no icon keyword and fall back to the gear", gears);
-    CHECK(envCount == 2 && lfoCount == 2 && wtLfoCount == 2, "expected Env 1, the WT envelope and two WT LFO tiles");
-    CHECK(plugin.flatSectionSizes[4] == 5 && plugin.flatSectionSizes[5] == 5, "envelope pages are not 5 controls each");
-    CHECK(std::find(sections.begin(), sections.end(), "Voice") != sections.end(),
-          "no section named exactly \"Voice\" for the firmware's Voice Sleep switch");
+    for (const auto& [id, p] : plugin.params)
+    {
+        CHECK(shownIds[id] == 1 && p.name.size() < 24, "missing, duplicated or truncated field: %s", p.name.c_str());
+    }
+    for (const auto& [index, group] : { std::pair{6, "Env"}, std::pair{7, "LFO"} })
+    {
+        const auto& ids = plugin.flatIds[index];
+        CHECK(ids.size() == (index == 6 ? 25 : 14), "wrong %s control count", group);
+        for (size_t i = 0; i < (index == 6 ? 24 : 14); ++i)
+        {
+            const auto prefix = std::string(group) + (i < ids.size()/2 ? " 1 " : " 2 ");
+            CHECK(plugin.params.at(ids[i]).name.starts_with(prefix), "interleaved %s controls", group);
+        }
+    }
+    CHECK(plugin.flatIds[6].back() == plugin.id("Hit Time"), "missing ENVs Hit Time");
+    CHECK(plugin.flatIds[2].size() == 6 && plugin.params.at(plugin.flatIds[2].at(2)).name == "Env 1 > Timbre",
+          "Timbre must contain its base value, internal envelope and four amounts");
 }
 
 // ---- Every model: sound, tuning, sleep ----------------------------------------------------------
 
+void testEditorValues(const Plugin& plugin)
+{
+    std::printf("[editor] selected shape, timing, model and Level routing\n");
+    auto show = [&](const Overrides& settings, const std::string& name, float value) {
+        for (const auto& [field, v] : settings)
+        {
+            CHECK(plugin.id(field) >= 0, "no parameter %s", field.c_str());
+            detail::g_patchValues[plugin.id(field)] = v;
+        }
+        const auto result = plugin.format(name, value);
+        detail::g_patchValues.clear();
+        CHECK(!result.empty() && result.size() < 24, "invalid CE value for %s: %s", name.c_str(), result.c_str());
+        return result;
+    };
+    CHECK(show({}, "Mode", 0) == "Follow Env 1" && show({}, "Mode", 1) == "Pluck" &&
+          show({{"LFO 2 > Level", -.25f}}, "Mode", 1) == "Pluck via Level", "wrong Pluck response");
+    CHECK(show({}, "Hit > Timbre", 0) == "Off" && show({}, "Hit > Pitch", .4f) == "+40%" &&
+          show({}, "Hit > Morph", -.4f) == "-40%", "wrong signed Hit amount");
+    CHECK(show({}, "Hit Time", 0) == "(Follow Tail)", "unused Hit Time should be marked");
+    const Overrides hit = {{"Hit > Pitch", .3f}};
+    CHECK(show(hit, "Hit Time", 0) == "Follow Tail", "linked Hit Time missing");
+    float previous = 0;
+    for (int i = 1; i <= 101; ++i)
+    {
+        auto label = show(hit, "Hit Time", i);
+        const float ms = std::atof(label.c_str());
+        CHECK(label.ends_with(" ms") && ms > previous, "Hit Time not increasing at %d (%s)", i, label.c_str());
+        previous = ms;
+    }
+    CHECK(previous >= 1470 && previous <= 1480, "longest Hit is %.1f ms", previous);
+    for (int model = 0; model < 24; ++model)
+    {
+        const Overrides patch = {{"Model", static_cast<float>(model)}};
+        const bool native = (model >= 11 && model <= 15) || (model >= 18 && model <= 20) || model == 23;
+        for (const char* name : {"Tail", "Brightness"})
+            CHECK(show(patch, name, .5f).starts_with("(") == native, "model %d: wrong %s state", model, name);
+        CHECK(!show(with(patch, {{"Env 2 > Model", .1f}}), "Brightness", .5f).starts_with("("),
+              "model modulation must keep Brightness available");
+    }
+    const Overrides chip = {{"Model", 23}, {"Hit > Timbre", .7f}};
+    CHECK(show(chip, "Hit > Timbre", .7f).ends_with("+Bass") && show(chip, "Hit > Timbre", -.7f).ends_with("Lead") &&
+          show(chip, "Hit > Timbre", 0) == "Sustain" && show(chip, "Hit Time", 0) == "(Follow Tail)",
+          "Chiptune note length is not a Hit sweep");
+    CHECK(show(with(chip, hit), "Tail", .4f).starts_with("Hit only") &&
+          show(with(chip, {{"Hit > Pitch", .3f}, {"Hit Time", 50}}), "Tail", .4f).starts_with("("),
+          "Chiptune should only use Tail for linked Hit");
+    const Overrides speech = {{"Model", 7}, {"Harmonics", .5f}, {"Hit > Morph", .4f}};
+    CHECK(show(speech, "Hit > Pitch", .5f) == "Inflection +50%" && show(speech, "Hit > Morph", -.5f) == "Speed -50%" &&
+          show(speech, "Hit Time", 0) == "(Follow Tail)" &&
+          show(with(speech, {{"Hit > Timbre", .1f}}), "Hit Time", 0) == "Follow Tail" &&
+          show(with(speech, {{"Harmonics", .1f}}), "Hit > Pitch", .5f) == "+50%", "wrong Speech Hit controls");
+
+    for (const std::string n : {"1", "2"})
+    {
+        const std::string e = "Env " + n + " ", l = "LFO " + n + " ";
+        CHECK(show({{l + "Wave", 5}}, l + "Frame", 7) == "(8 / 16)" &&
+              show({{l + "Wave", 6}}, l + "Frame", 7) == "8 / 16", "LFO Frame applicability");
+        const Overrides ad = {{e + "Wave", kAd}}, ar = {{e + "Wave", kAr}};
+        const Overrides once = {{e + "Wave", 3}, {e + "Rate", 1}};
+        const Overrides sync = with(once, {{e + "Loop", 1}, {e + "Wave", 9}});
+        auto active = [&](const Overrides& state, std::string field) { return !show(state, e + field, 1).starts_with("("); };
+        CHECK(!active(ad, "Sustain") && active(ad, "Decay") && !active(ar, "Decay") && active(ar, "Release") &&
+              !active(ad, "Warp X") && !active(ad, "Frame") && active(with(ad, {{e + "Loop", 1}}), "Release"),
+              "Env %s stage fields", n.c_str());
+        CHECK(!active(once, "Rate") && active(once, "Duration") && active(once, "Hold") && !active(once, "Frame") &&
+              active(once, "Warp X") && !active(once, "Attack") && active(once, "Release") == (n == "1") &&
+              !active(with(once, {{"Mode", kPing}}), "Release"), "Env %s one-shot fields", n.c_str());
+        CHECK(active(sync, "Frame") && active(sync, "Rate") && !active(sync, "Duration") && !active(sync, "Hold") &&
+              active(with(sync, {{e + "Rate", 0}}), "Duration"), "Env %s loop fields", n.c_str());
+    }
+}
+
+void testHit(const Plugin& plugin)
+{
+    std::printf("[hit] independent time, linked time and zero-depth control\n");
+    const Overrides base = {{"Model", 1}, {"Mode", kPing}, {"Tail", .75f}, {"Timbre", .2f}};
+    const auto render = [&](float depth, float time) {
+        return play(plugin, with(base, {{"Hit > Timbre", depth}, {"Hit Time", time}}), .75f);
+    };
+    const auto linked = render(.7f, 0), fast = render(.7f, 21);
+    CHECK(linked.L == render(.7f, 76).L, "Follow Tail should match the same independent setting");
+    CHECK(relDiff(fast.L, linked.L, 0, linked.L.size()) > .05, "independent Hit Time did not change sweep");
+    CHECK(render(0, 0).L == render(0, 21).L, "Hit Time changed the amp at zero depth");
+}
+
 void testModels(const Plugin& plugin)
 {
-    std::printf("[models] all 24, LPG Gate, A3 = 220 Hz\n");
+    std::printf("[models] all 24, Follow Env 1, A3 = 220 Hz\n");
     // Menu indices of models with a clean, stable fundamental at default settings.
     const std::vector<int> cleanPitch = { 0, 1, 3, 4, 5, 16, 17, 21 };
     std::vector<float> demoL, demoR;
@@ -180,8 +260,8 @@ void testTuning(const Plugin& plugin)
 
 void testPingAndRetrigger(const Plugin& plugin)
 {
-    std::printf("[ping] LPG Ping decays and sleeps while the key is still held; idle is silent; re-strikes\n");
-    Session s(plugin, { { "Amp Mode", kPing }, { "LPG Decay", 0.3f } });
+    std::printf("[ping] Pluck decays and sleeps while the key is still held; idle is silent; re-strikes\n");
+    Session s(plugin, { { "Mode", kPing }, { "Tail", 0.3f } });
     s.noteOn();
     s.render(3.0f);
     std::printf("  went idle after %.2fs (key held)\n", s.sleptAfter());
@@ -201,7 +281,7 @@ void testPingAndRetrigger(const Plugin& plugin)
     CHECK(strike > 0.01f, "repeated note-on did not re-strike");
 
     // Two quick notes on one voice, the second 250 ms in.
-    s.set("LPG Decay", 0.15f);
+    s.set("Tail", 0.15f);
     mark = s.L.size();
     s.noteOn(60);
     s.render(0.25f);
@@ -218,8 +298,8 @@ void testPingSleepFollowsTheLpg(const Plugin& plugin)
     std::printf("[ping sleep] follows the LPG, not gaps in the output\n");
     auto sleepSeconds = [&](float model, float timbre, float harmonics)
     {
-        // At LPG Decay 0.6 the LPG closes to 1e-4 in about 3.6 s (measured).
-        return play(plugin, { { "Amp Mode", kPing }, { "LPG Decay", 0.6f }, { "Model", model }, { "Timbre", timbre }, { "Harmonics", harmonics } },
+        // At Tail 0.6 the LPG closes to 1e-4 in about 3.6 s (measured).
+        return play(plugin, { { "Mode", kPing }, { "Tail", 0.6f }, { "Model", model }, { "Timbre", timbre }, { "Harmonics", harmonics } },
                     8.0f)
           .sleptAfter();
     };
@@ -235,8 +315,8 @@ void testPingSleepFollowsTheLpg(const Plugin& plugin)
 void testSlowSpeechWord(const Plugin& plugin)
 {
     std::printf("[speech] a slow word (silent first frame > 250 ms) still speaks, and sleep does not cut it\n");
-    const Overrides slowWord = { { "Model", 7 }, { "Harmonics", 0.5f }, { "Morph", 0.0f }, { "Timbre", 0.0f }, { "Plaits Env > Morph", -1.0f } };
-    const Session ping = play(plugin, with(slowWord, { { "Amp Mode", kPing } }), 12.0f);
+    const Overrides slowWord = { { "Model", 7 }, { "Harmonics", 0.5f }, { "Morph", 0.0f }, { "Timbre", 0.0f }, { "Hit > Morph", -1.0f } };
+    const Session ping = play(plugin, with(slowWord, { { "Mode", kPing } }), 12.0f);
     const float slept = ping.sleptAfter();
     std::printf("  peak %.4f, slept after %.2fs\n", ping.peak(), slept);
     CHECK(ping.peak() > 0.05f, "slow Speech word never sounded (peak %.5f)", ping.peak());
@@ -320,7 +400,7 @@ void testReset(const Plugin& plugin)
     CHECK(rms(s.L, mark, s.L.size()) > 0.01f, "voice does not play again after reset");
 }
 
-// ---- Env 1 (drives the amp in LPG Gate mode) ---------------------------------------------------
+// ---- Env 1 (drives the amp in Follow Env 1 mode) ---------------------------------------------------
 
 void testEnvelope1(const Plugin& plugin)
 {
@@ -338,7 +418,7 @@ void testEnvelope1(const Plugin& plugin)
     CHECK(slow.rms(0.0f, 0.05f) < 0.15f * slow.rms(1.2f, 1.4f), "Attack 1 s: the first 50 ms are not quiet");
 
     // As a modulation source Env 1 follows the key too: +12 st while held, falling back after release.
-    const Session released = play(plugin, { { "Env 1 Sustain", 1.0f }, { "Env 1 Release", 1.0f }, { "Env 1 Dest A", kPitch }, { "Env 1 Amount A", 0.5f } },
+    const Session released = play(plugin, { { "Env 1 Sustain", 1.0f }, { "Env 1 Release", 1.0f }, { "Env 1 > Pitch", 0.5f } },
                                   1.0f, { { 0.0f }, { 0.5f, false } });
     std::printf("  Env 1 -> Pitch: %.1f Hz held, %.1f Hz 0.4 s after release (expect 440, then under 300)\n", released.pitch(0.3f, 0.45f),
                 released.pitch(0.9f, 1.0f));
@@ -346,9 +426,9 @@ void testEnvelope1(const Plugin& plugin)
           "Env 1 did not release as a modulation source");
 
     std::printf("[env 1] types: ADSR, AD, AR, AD Loop\n");
-    // LPG Decay 0: the vactrol follows LEVEL closely, so RMS tracks the envelope.
-    const Overrides base = { { "LPG Decay", 0.0f }, { "Env 1 Attack", 0.01f }, { "Env 1 Decay", 0.3f }, { "Env 1 Release", 0.05f } };
-    auto typed = [&](float type, float sustain) { return play(plugin, with(base, { { "Env 1 Type", type }, { "Env 1 Sustain", sustain } }), 1.5f); };
+    // Tail 0: the vactrol follows LEVEL closely, so RMS tracks the envelope.
+    const Overrides base = { { "Tail", 0.0f }, { "Env 1 Attack", 0.01f }, { "Env 1 Decay", 0.3f }, { "Env 1 Release", 0.05f } };
+    auto typed = [&](float type, float sustain) { return play(plugin, with(base, { { "Env 1 Wave", type }, { "Env 1 Sustain", sustain } }), 1.5f); };
 
     const Session ad = typed(kAd, 0.8f);
     const float adsrHeld = typed(kAdsr, 0.8f).rms(1.0f, 1.4f);
@@ -365,7 +445,7 @@ void testEnvelope1(const Plugin& plugin)
     CHECK(ar.rms(0.15f, 0.35f) > 0.95f * ar.rms(1.0f, 1.4f), "AR dipped after the attack (%.4f vs %.4f)", ar.rms(0.15f, 0.35f), ar.rms(1.0f, 1.4f));
     CHECK(adsrLow < 0.6f * ar.rms(1.0f, 1.4f), "AR and ADSR Sustain 0.2 look the same");
 
-    const Session loop = play(plugin, with(base, { { "Env 1 Type", kAdLoop }, { "Env 1 Attack", 0.05f }, { "Env 1 Decay", 0.15f } }), 1.5f);
+    const Session loop = play(plugin, with(base, { { "Env 1 Wave", kAd }, { "Env 1 Loop", 1 }, { "Env 1 Attack", 0.05f }, { "Env 1 Decay", 0.15f } }), 1.5f);
     const int peaks = countStrikes(loop.L, 0, loop.L.size());
     std::printf("  AD Loop: %d peaks in 1.5 s held\n", peaks);
     CHECK(peaks >= 4, "AD Loop did not repeat while held (%d peaks)", peaks);
@@ -376,9 +456,9 @@ void testEnvelope1(const Plugin& plugin)
 void testEnvelope2(const Plugin& plugin)
 {
     std::printf("[env 2] the wavetable envelope, measured through Pitch (+12 st at full level)\n");
-    const Overrides toPitch = { { "Env 2 Dest A", kPitch }, { "Env 2 Amount A", 0.5f } };
+    const Overrides toPitch = { { "Env 2 > Pitch", 0.5f } };
 
-    const Session decay = play(plugin, with(toPitch, { { "Env 2 WT Wave", 0 }, { "Env 2 WT Duration", 2.0f } }), 4.0f);
+    const Session decay = play(plugin, with(toPitch, { { "Env 2 Wave", 9 }, { "Env 2 Duration", 2.0f } }), 4.0f);
     std::printf("  F 001 over 2 s: early %.1f Hz, after the decay %.1f Hz (expect > 300, then 220)\n", decay.pitch(0.10f, 0.25f),
                 decay.pitch(3.2f, 3.6f));
     CHECK(decay.pitch(0.10f, 0.25f) > 300.f, "Env 2 -> Pitch did not raise the start of the note");
@@ -386,7 +466,7 @@ void testEnvelope2(const Plugin& plugin)
 
     // The gate shape: +12 st, 0, +12 st; after the shape ends it holds the last point, which for
     // this periodic shape is back at 1 (+12 st).
-    const Session shape = play(plugin, with(toPitch, { { "Env 2 WT Wave", kGatePulses }, { "Env 2 WT Duration", 1.0f } }), 1.6f);
+    const Session shape = play(plugin, with(toPitch, { { "Env 2 Wave", 12 }, { "Env 2 Duration", 1.0f } }), 1.6f);
     const float s1 = shape.pitch(0.06f, 0.21f), s2 = shape.pitch(0.31f, 0.46f), s3 = shape.pitch(0.56f, 0.71f), s4 = shape.pitch(1.2f, 1.5f);
     std::printf("  F 049 over 1 s: %.1f %.1f %.1f Hz, after the end %.1f Hz (expect 440 220 440, 440)\n", s1, s2, s3, s4);
     CHECK(std::fabs(centsOff(s1, 440.f)) < 5 && std::fabs(centsOff(s2, 220.f)) < 5 && std::fabs(centsOff(s3, 440.f)) < 5,
@@ -396,7 +476,7 @@ void testEnvelope2(const Plugin& plugin)
     // The ramp with WT Sustain 40%: holds there while the key is held, then continues after release
     // (at 1.8 s), measured while it is still rising.
     const Session sustain = play(plugin,
-                                 with(toPitch, { { "Env 2 WT Wave", kRamp }, { "Env 2 WT Duration", 1.0f }, { "Env 2 WT Sustain", 40 },
+                                 with(toPitch, { { "Env 2 Wave", 13 }, { "Env 2 Frame", 15 }, { "Env 2 Duration", 1.0f }, { "Env 2 Hold", 40 },
                                                  { "Env 1 Release", 2.0f } }),
                                  2.6f, { { 0.0f }, { 1.8f, false } });
     const float h1 = sustain.pitch(0.6f, 0.9f), h2 = sustain.pitch(1.4f, 1.75f), after = sustain.pitch(2.05f, 2.2f);
@@ -412,27 +492,27 @@ void testEnvelope2(const Plugin& plugin)
 void testLfos(const Plugin& plugin)
 {
     std::printf("[lfo] Tracker wavetable shapes at tempo-synced rates (8 steps = 1 s at 120 BPM)\n");
-    const Overrides gateLfo = { { "LFO 1 Wave", kGatePulses }, { "LFO 1 Rate", k8Steps }, { "LFO 1 Retrig", kPerNote } };
+    const Overrides gateLfo = { { "LFO 1 Wave", kPulses }, { "LFO 1 Frame", 0 }, { "LFO 1 Rate", k8Steps }, { "LFO 1 Retrig", kPerNote } };
 
-    const Session vibrato = play(plugin, with(gateLfo, { { "LFO 1 Polarity", kBi }, { "LFO 1 Dest A", kPitch }, { "LFO 1 Amount A", 0.5f } }), 1.0f);
+    const Session vibrato = play(plugin, with(gateLfo, { { "LFO 1 Polarity", kBi }, { "LFO 1 > Pitch", 0.5f } }), 1.0f);
     const float hi1 = vibrato.pitch(0.04f, 0.22f), lo1 = vibrato.pitch(0.29f, 0.47f), hi2 = vibrato.pitch(0.54f, 0.72f),
                 lo2 = vibrato.pitch(0.79f, 0.97f);
     std::printf("  F 049 bipolar -> Pitch +/-12 st: %.1f, %.1f, %.1f, %.1f Hz (expect 440, 110, 440, 110)\n", hi1, lo1, hi2, lo2);
     CHECK(std::fabs(centsOff(hi1, 440.f)) < 5 && std::fabs(centsOff(hi2, 440.f)) < 5, "LFO high segments not +12 st");
     CHECK(std::fabs(centsOff(lo1, 110.f)) < 5 && std::fabs(centsOff(lo2, 110.f)) < 5, "LFO low segments not -12 st");
 
-    const Session user = play(plugin, { { "LFO 1 Wave", kUser1 }, { "LFO 1 Rate", k8Steps }, { "LFO 1 Polarity", kUni }, { "LFO 1 Retrig", kPerNote },
-                                        { "LFO 1 Dest A", kPitch }, { "LFO 1 Amount A", 0.5f } },
+    const Session user = play(plugin, { { "LFO 1 Wave", kUser }, { "LFO 1 Frame", 0 }, { "LFO 1 Rate", k8Steps }, { "LFO 1 Polarity", kUni }, { "LFO 1 Retrig", kPerNote },
+                                        { "LFO 1 > Pitch", 0.5f } },
                               1.0f);
     std::printf("  U 001 from /System/Envelopes/001.wav (a falling ramp): %.1f Hz at the start, %.1f Hz at the end (about 420 to 230)\n",
                 user.pitch(0.03f, 0.12f), user.pitch(0.85f, 0.97f));
     CHECK(user.pitch(0.03f, 0.12f) > 380.f && user.pitch(0.85f, 0.97f) < 260.f && user.pitch(0.85f, 0.97f) > 215.f,
           "U 001 did not follow the user .wav ramp");
 
-    std::printf("[lfo] -> Trigger re-strikes a held LPG Ping note\n");
-    const Overrides pingLfo = with(gateLfo, { { "Amp Mode", kPing }, { "LPG Decay", 0.15f }, { "LFO 1 Polarity", kUni } });
+    std::printf("[lfo] -> Trigger re-strikes a held Pluck note\n");
+    const Overrides pingLfo = with(gateLfo, { { "Mode", kPing }, { "Tail", 0.15f }, { "LFO 1 Polarity", kUni } });
     const int plain = countStrikes(play(plugin, pingLfo, 2.0f).L, 0, 2 * kSampleRate);
-    const int struck = countStrikes(play(plugin, with(pingLfo, { { "LFO 1 Dest A", kTrigger }, { "LFO 1 Amount A", 1.0f } }), 2.0f).L, 0, 2 * kSampleRate);
+    const int struck = countStrikes(play(plugin, with(pingLfo, { { "LFO 1 > Trigger", 1.0f } }), 2.0f).L, 0, 2 * kSampleRate);
     std::printf("  strikes in 2 s: key only %d, with LFO -> Trigger %d (expect 1 and 4)\n", plain, struck);
     CHECK(plain == 1, "held Ping note struck %d times without a trigger route", plain);
     CHECK(struck == 4, "LFO -> Trigger gave %d strikes in 2 s (pulses at 0, 0.5, 1.0, 1.5 s)", struck);
@@ -444,7 +524,7 @@ void testLfos(const Plugin& plugin)
     // must stay sample-identical after the drop.
     auto toModel = [&](float rate)
     {
-        return play(plugin, with(gateLfo, { { "LFO 1 Rate", rate }, { "LFO 1 Polarity", kUni }, { "LFO 1 Dest A", kModel }, { "LFO 1 Amount A", 0.3f } }),
+        return play(plugin, with(gateLfo, { { "LFO 1 Rate", rate }, { "LFO 1 Polarity", kUni }, { "LFO 1 > Model", 0.3f } }),
                     0.5f);
     };
     const Session fast = toModel(k8Steps), slow = toModel(k16Steps);
@@ -454,14 +534,14 @@ void testLfos(const Plugin& plugin)
     CHECK(afterDrop == 0.0, "model changed when the Model CV dropped mid-note (diff %.4f)", afterDrop);
     CHECK(vsUnrouted > 0.5, "Model CV had no effect");
 
-    std::printf("[lfo] -> Level: tremolo in LPG Gate, and it replaces the strike in LPG Ping\n");
-    // LPG Decay 0: the simulated vactrol closes slowly at longer settings (1.5 s at 50%), which
+    std::printf("[lfo] -> Level: tremolo in Follow Env 1, and it replaces the strike in Pluck\n");
+    // Tail 0: the simulated vactrol closes slowly at longer settings (1.5 s at 50%), which
     // limits tremolo depth. That is Plaits' behaviour; the test wants it fast.
-    const Overrides toLevel = with(gateLfo, { { "LPG Decay", 0.0f }, { "LFO 1 Dest A", kLevel } });
-    const Session tremolo = play(plugin, with(toLevel, { { "LFO 1 Polarity", kBi }, { "LFO 1 Amount A", -0.5f } }), 1.0f);
+    const Overrides toLevel = with(gateLfo, { { "Tail", 0.0f } });
+    const Session tremolo = play(plugin, with(toLevel, { { "LFO 1 Polarity", kBi }, { "LFO 1 > Level", -0.5f } }), 1.0f);
     std::printf("  Gate: RMS where the LFO opens %.4f, where it closes %.4f\n", tremolo.rms(0.30f, 0.45f), tremolo.rms(0.55f, 0.70f));
     CHECK(tremolo.rms(0.30f, 0.45f) > 2.0f * tremolo.rms(0.55f, 0.70f), "Level CV did not modulate the Gate-mode level");
-    const Session opened = play(plugin, with(toLevel, { { "Amp Mode", kPing }, { "LFO 1 Polarity", kUni }, { "LFO 1 Amount A", 1.0f } }), 2.0f);
+    const Session opened = play(plugin, with(toLevel, { { "Mode", kPing }, { "LFO 1 Polarity", kUni }, { "LFO 1 > Level", 1.0f } }), 2.0f);
     std::printf("  Ping: RMS at 1.55-1.70 s (LFO high) %.4f, at 1.85-1.98 s (LFO low) %.5f, awake while held %d\n", opened.rms(1.55f, 1.70f),
                 opened.rms(1.85f, 1.98f), opened.stayedAwake() ? 1 : 0);
     CHECK(opened.rms(1.55f, 1.70f) > 0.05f && opened.rms(1.55f, 1.70f) > 10.0f * opened.rms(1.85f, 1.98f),
@@ -471,14 +551,10 @@ void testLfos(const Plugin& plugin)
 
 void testEveryRoute(const Plugin& plugin)
 {
-    std::printf("[routes] every source x slot x destination is live (4 x 2 x 7)\n");
-    // The LFOs move during the render. Plaits' internal envelope on Timbre makes extra strikes
-    // audible. A re-trigger at 0.25 s lets the envelopes reach Model, which latches at strikes.
-    // Env 2 jumps to its first point at each strike, so Trigger from it only adds strikes of its
-    // own with a multi-pulse shape: the gate shape's second pulse starts halfway through its
-    // duration; at 0.3 s that is 0.15 s after each strike.
-    const Overrides base = { { "LFO 1 Rate", 14 }, { "LFO 2 Rate", 12 }, { "Plaits Env > Timbre", 0.5f },
-                             { "Env 2 WT Wave", kGatePulses }, { "Env 2 WT Duration", 0.3f } };
+    std::printf("[routes] every source x destination is live (4 x 7)\n");
+    // Two pulses from Env 2 expose Trigger. The second note re-latches Model.
+    const Overrides base = { { "LFO 1 Rate", 18 }, { "LFO 2 Rate", 16 }, { "Hit > Timbre", 0.5f },
+                             { "Env 2 Wave", 12 }, { "Env 2 Duration", 0.3f } };
     const std::vector<NoteEvent> notes = { { 0.0f }, { 0.25f } };
     const size_t all = kSampleRate / 2;
     const Session reference = play(plugin, base, 0.5f, notes);
@@ -486,24 +562,77 @@ void testEveryRoute(const Plugin& plugin)
     int dead = 0;
     for (const char* source : { "Env 1", "Env 2", "LFO 1", "LFO 2" })
     {
-        for (const char* slot : { "A", "B" })
+        for (const char* dest : { "Pitch", "Harmonics", "Timbre", "Morph", "Model", "Level", "Trigger" })
         {
-            for (int dest = 1; dest <= 7; ++dest)
+            const auto name = std::string(source) + " > " + dest;
+            stmlib::Random::Seed(0x21);
+            const auto routed = play(plugin, with(base, { { name, 0.6f } }), 0.5f, notes);
+            const double diff = relDiff(routed.L, reference.L, 0, all);
+            if (!(diff >= 0.02))
             {
-                const Overrides routed = with(base, { { std::string(source) + " Dest " + slot, static_cast<float>(dest) },
-                                                      { std::string(source) + " Amount " + slot, 0.6f } });
-                const double diff = relDiff(play(plugin, routed, 0.5f, notes).L, reference.L, 0, all);
-                if (diff < 0.02)
-                {
-                    ++dead;
-                    std::printf("  dead route: %s slot %s -> %s (diff %.4f)\n", source, slot,
-                                plugin.format("Env 1 Dest A", static_cast<float>(dest)).c_str(), diff);
-                }
+                ++dead;
+                std::printf("  dead route: %s (diff %.4f)\n", name.c_str(), diff);
             }
         }
     }
-    std::printf("  %d of 56 routes changed the output by >= 2%% RMS\n", 56 - dead);
+    std::printf("  %d of 28 routes changed the output by >= 2%% RMS\n", 28 - dead);
     CHECK(dead == 0, "%d routes had no measurable effect", dead);
+}
+
+void testSourceModes(const Plugin& plugin)
+{
+    std::printf("[sources] both envelopes, independent loops, direct shapes and extended rates\n");
+    const std::vector<NoteEvent> held = { { 0 }, { 1.5f, false } };
+    for (const auto* name : { "Env 1", "Env 2" })
+    {
+        const std::string e = name;
+        const bool amp = e == "Env 1";
+        const Overrides base = { { e + " Loop", 1 }, { e + " Attack", .02f }, { e + " Decay", .08f },
+                                 { e + " Sustain", .45f }, { e + " Release", .08f }, { "Tail", 0 },
+                                 { e + " > Pitch", .5f }, { "Env 1 Release", .08f } };
+        for (int type = 0; type < 3; ++type)
+        {
+            const auto stages = with(base, { { e + " Wave", float(type) } });
+            const Session loop = play(plugin, stages, 2, held);
+            const Session once = play(plugin, with(stages, { { e + " Loop", 0 } }), 2, held);
+            CHECK(loop.finite() && !loop.active() && loop.sleptAfter() >= 1.49f &&
+                  relDiff(loop.L, once.L, kSampleRate / 2, kSampleRate) > .1,
+                  "%s stage %d did not loop and release", name, type);
+        }
+        const auto square = with(base, { { e + " Wave", 7 }, { e + " Rate", 15 } }); // 4 steps
+        const Session clock = play(plugin, square, 2.5f, held);
+        CHECK(clock.finite() && !clock.active() && clock.sleptAfter() >= 1.49f, "%s loop slept early or never stopped", name);
+        CHECK(clock.pitch(.55f,.68f) > 420 && clock.pitch(1.05f,1.18f) > 420, "%s loop did not repeat", name);
+        CHECK(amp ? clock.rms(.83f,.96f) < .05f : clock.pitch(.83f,.96f) < 235, "%s square did not fall", name);
+        const auto free = with(square, { { e + " Rate", 0 }, { e + " Duration", .5f } });
+        CHECK(clock.L == play(plugin, free, 2.5f, held).L, "%s free and synced loop lengths differ", name);
+    }
+    const Overrides pulse = { { "Env 1 Wave", 12 }, { "Env 1 Duration", .5f }, { "Env 1 Release", .05f } };
+    CHECK(!play(plugin, pulse, 1).active(), "one-shot WT amp did not sleep");
+    const Overrides ping = { { "Mode", kPing }, { "Tail", .1f }, { "Env 2 Wave", 12 }, { "Env 2 Loop", 1 },
+                             { "Env 2 Rate", 15 }, { "Env 2 > Trigger", 1 } };
+    const auto strikes = play(plugin, ping, 4, held);
+    CHECK(countStrikes(strikes.L, 0, kSampleRate * 3 / 2) >= 5 && !strikes.active(), "Ping envelope clock did not strike and stop");
+
+    for (const auto* route : { "LFO 2 > Trigger", "LFO 2 > Level" })
+    {
+        const auto pingLoop = play(plugin, { { "Mode", kPing }, { "Tail", .1f }, { "LFO 2 Wave", 4 },
+                                             { "LFO 2 Rate", 18 }, { route, 1 } }, 4, held);
+        CHECK(pingLoop.sleptAfter() >= 1.49f && !pingLoop.active(), "%s stuck or cut short after Ping", route);
+    }
+
+    for (int i = 0; i < 6; ++i)
+    {
+        const auto a = play(plugin, { { "LFO 2 Wave", float(i) }, { "LFO 2 Rate", 12 }, { "LFO 2 Polarity", 0 },
+                                      { "LFO 2 > Pitch", .5f } }, 1.5f);
+        const auto b = play(plugin, { { "Env 2 Wave", float(i + 3) }, { "Env 2 Rate", 13 }, { "Env 2 Loop", 1 },
+                                      { "Env 2 > Pitch", .5f } }, 1.5f);
+        CHECK(a.finite() && a.L == b.L, "LFO and envelope classic wave %d differ", i);
+    }
+    const auto slow = play(plugin, { { "LFO 1 Wave", 4 }, { "LFO 1 Rate", 0 }, { "LFO 1 Polarity", 0 },
+                                     { "LFO 1 > Pitch", .5f } }, 64.3f);
+    CHECK(slow.pitch(31.8f,31.98f) > 420 && slow.pitch(32.02f,32.2f) < 235 &&
+          slow.pitch(63.8f,63.98f) < 235 && slow.pitch(64.02f,64.2f) > 420, "512-step clock drifted");
 }
 
 // ---- Randomizer and cost ------------------------------------------------------------------------
@@ -547,6 +676,8 @@ int main()
     mkdir("models", 0755);
 
     testMetadata(plugin);
+    testEditorValues(plugin);
+    testHit(plugin);
     testModels(plugin);
     testTuning(plugin);
     testPingAndRetrigger(plugin);
@@ -558,6 +689,7 @@ int main()
     testEnvelope2(plugin);
     testLfos(plugin);
     testEveryRoute(plugin);
+    testSourceModes(plugin);
     testRandomizer(plugin);
     reportCost(plugin);
 

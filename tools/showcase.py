@@ -32,18 +32,18 @@ def performance(labels, routes, settings):
     """M1–3 name this oscillator's panel. M4 scales motion without disturbing clocks."""
     panel = zip(labels, ('Harmonics', 'Timbre', 'Morph'))
     macros = [(label, True, [(param, .5)]) for label, param in panel]
-    depth = [(f'{SRC[src]} Amount {slot}', amount * .65)
-             for src, slot, dest, amount in routes if dest not in ('Pitch', 'Trigger')]
+    depth = [(f'{SRC[src]} > {dest}', amount * .65)
+             for src, dest, amount in routes if dest not in ('Pitch', 'Trigger')]
     if not depth:
-        depth = [(f'{SRC[src]} Amount {slot}', amount * .65)
-                 for src, slot, dest, amount in routes if dest == 'Pitch']
+        depth = [(f'{SRC[src]} > {dest}', amount * .65)
+                 for src, dest, amount in routes if dest == 'Pitch']
     assert depth
     macros.append(('Motion', True, depth))
     if 'env2' in settings:
         # Scale the range to this sound: a 40 ms transient needs much finer control than a pad.
-        macros.append(('Contour', True, [('Env 2 WT Duration', settings['env2']['dur'] / 12)]))
+        macros.append(('Contour', True, [('Env 2 Duration', settings['env2']['dur'] / 12)]))
     else:
-        macros.append(('Rate', True, [('LFO 1 Rate', .14)]))
+        macros.append(('Rate', True, [('LFO 1 Rate', .1225)]))
     return macros
 
 
@@ -68,12 +68,11 @@ def showcase():
                     assert lfos <= 2, name
                     src = f'l{lfos}'
                     settings[f'lfo{lfos}'] = shape
-                assert 1 <= len(amounts) <= 2, name
-                for slot, (dest, amount) in zip('AB', amounts.items()):
-                    routes.append((src, slot, dest.title(), amount / 24 if dest == 'pitch' else amount))
-            # A free-running trigger can keep re-striking after note-off in Ping mode.
+                assert amounts, name
+                for dest, amount in amounts.items():
+                    routes.append((src, dest.title(), amount / 24 if dest == 'pitch' else amount))
             # Use Gate for sustained patterns, retaining Ping for one-shot WT bursts.
-            if any(src.startswith('l') and dest == 'Trigger' for src, _, dest, _ in routes):
+            if any(src.startswith('l') and dest == 'Trigger' for src, dest, _ in routes):
                 settings.update(amp='gate', env1=(0, .23, .9, .26))
             patches.append(P(name, model, h, t, m, routes=routes,
                              macros=performance(labels, routes, settings), **settings))
@@ -182,7 +181,7 @@ def showcase():
     add('Swarm Implode', .03, .88, .73, KEYS, env(.56, 2, harmonics=.86, morph=-.58), out='mix')
     add('Saw Rip', .07, .9, .91, BASS, env(.1, 7, harmonics=.54, pitch=1.2), out='split')
     add('Scatter Kick', .16, .46, .57, DRUM, env(.11, 5, pitch=22, timbre=.47), note=33, lpg=(.43, .42))
-    add('Drone Tunnel', .47, .37, .93, DRONE, cycle(32, 72, harmonics=.4), cycle(16, timbre=.26), out='aux')
+    add('Drone Tunnel', .47, .37, .93, DRONE, cycle(384, 72, harmonics=.4), cycle(16, timbre=.26), out='aux')
     add('Pollen Burst', .82, .61, .25, STRIKE, env(.38, 35, morph=.69), lpg=(.55, .88), out='split')
     add('Torn Ensemble', .24, .79, .68, BED, cycle(6, 19, harmonics=.22), cycle(8, 70, morph=.25))
     add('Flock Signal', .44, .56, .46, RHYTHM, cycle(8, 52, timbre=.33), cycle(12, 115, harmonics=.41), out='mix')
@@ -278,7 +277,8 @@ def showcase():
     add('Split Spectrum', .39, .36, .54, BED, cycle(16, 72, timbre=.28), cycle(24, morph=.41), out='split')
     add('Reso Mallet', .99, .17, .29, PICK, env(.14, 4, timbre=.13, harmonics=-.22))
     add('Sirens', .75, .42, .81, LEAD, cycle(6, 72, timbre=.24, pitch=1.1), cycle(8, harmonics=.2), out='mix')
-    add('Gate Runner', .31, .12, .93, RHYTHM, cycle(8, 54, uni=True, timbre=.39), cycle(12, 115, morph=-.06), note=41)
+    add('Gate Runner', .31, .12, .93, RHYTHM, cycle(8, 54, uni=True, timbre=.39), cycle(12, 115, morph=-.06),
+        env1type=None, env1wave=wt(17, sync='2', x=3), note=41)
     add('Thin Air', .22, .42, .71, BED, env(2.7, 71, sustain=54, timbre=-.26), cycle(8, morph=.19), out='aux')
     add('Brass Knuckle', .61, .19, .08, STRIKE, env(.21, 18, timbre=.47, morph=.23), lpg=(.41, .57))
     add('Vowel Sweep', .79, .24, .54, DRONE, cycle(12, 74, timbre=.17), cycle(16, 72, morph=.42), out='split')
@@ -291,7 +291,8 @@ def showcase():
     add('Skewed Keys', .34, .12, .15, KEYS, env(.31, 65, morph=.78, timbre=.28))
     add('Sandpaper', .89, .8, .91, DRONE, cycle(12, 72, timbre=.18), cycle(8, morph=.08), out='aux')
     add('Harp Glass', .68, .08, .62, PICK, env(.28, 8, timbre=.78), out='split', note=67)
-    add('Tunnel Pulse', .16, .47, .45, RHYTHM, cycle(8, 51, morph=.41), cycle(12, 18, timbre=.32), out='aux')
+    add('Tunnel Pulse', .16, .47, .45, RHYTHM, cycle(8, 51, morph=.41), cycle(12, 18, timbre=.32),
+        env1type=None, env1wave=wt(17, sync='3'), out='aux')
     add('Reed Solo', .29, .25, .72, LEAD, env(.13, 6, pitch=-1.4), cycle('3/2', pitch=.14, morph=.06))
     add('Cloud Divider', .57, .22, .82, BED, env(3.6, 73, sustain=55, timbre=.61), cycle(12, morph=.16), out='mix')
 
@@ -357,7 +358,7 @@ def showcase():
     add('Eleven Voices', chord('m11'), .54, .51, BED, cycle(32, 72, morph=.46), cycle(12, timbre=.21), out='split', note=41)
     add('Resin Cut', chord('M'), .16, .24, STRIKE, env(.27, 18, timbre=.68), lpg=(.37, .66), out='aux')
 
-    # A rising edge advances this model's arpeggiator. Plaits Env > Timbre
+    # A rising edge advances this model's arpeggiator. Hit > Timbre
     # controls its internal pluck length, not PWM (which is Morph).
     add = bank('Chiptune', 'Chord', 'Pattern', 'Pulse')
     add('Dungeon Run', chord('m7'), .09, .38, RHYTHM, clock(8, 8), cycle(16, morph=.22), pe=(0, .67, 0))

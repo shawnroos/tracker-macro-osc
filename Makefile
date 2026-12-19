@@ -1,9 +1,9 @@
-# Macro Osc (.psyn) for Polyend Tracker Community Edition.
+# TRASH (.psyn) for Polyend Tracker Community Edition.
 #
-#   make              build build/MACRO.psyn  (needs Arm GNU 10.3; GCC 15 breaks the SDK bridge)
+#   make              build build/TRASH.psyn  (needs Arm GNU 10.3; GCC 15 breaks the SDK bridge)
 #   make host-test    build + run the native macOS harness (renders WAVs to build/host/)
 #   make probe        native tuning probe for all 24 models at 44.1 kHz
-#   make install      copy MACRO.psyn to the mounted Tracker SD card
+#   make install      copy TRASH.psyn to the mounted Tracker SD card
 #
 # Override paths with CE=<tracker-ce checkout> TOOLCHAIN=<prefix> SD=<mount point>.
 
@@ -46,14 +46,14 @@ LDFLAGS    := -nostartfiles --specs=nano.specs -T$(SDK)/tools/psyn.ld \
               -Wl,--gc-sections -Wl,--emit-relocs \
               -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc \
               -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_calloc_r \
-              -Wl,-Map=$(BUILD)/MACRO.map
+              -Wl,-Map=$(BUILD)/TRASH.map
 
 MI_SRCS    := $(shell find $(MI) -name '*.cc' | sort)
 MI_HDRS    := $(shell find $(MI) -name '*.h' | sort)
 MI_OBJS    := $(patsubst $(MI)/%.cc,$(BUILD)/arm/mi/%.o,$(MI_SRCS))
 ENGINE_OBJ := $(BUILD)/arm/macro_osc.o
 
-all: $(BUILD)/MACRO.psyn
+all: $(BUILD)/TRASH.psyn
 
 # Every object also depends on the headers it includes (-MMD .d files) and on this Makefile.
 -include $(MI_OBJS:.o=.d) $(ENGINE_OBJ:.o=.d)
@@ -67,24 +67,24 @@ $(ENGINE_OBJ): $(ROOT)/engines/macro_osc.cpp $(SDK)/include/psyn/psyn_cpp_bridge
 	$(CXX) $(ENGINE_FLAGS) -c $< -o $@
 
 # The engine object goes first so .text.psyn_plugin_entry sits at the image start.
-$(BUILD)/MACRO.elf: $(ENGINE_OBJ) $(MI_OBJS) $(SDK)/tools/psyn.ld
+$(BUILD)/TRASH.elf: $(ENGINE_OBJ) $(MI_OBJS) $(SDK)/tools/psyn.ld
 	$(CXX) $(ARCH_FLAGS) $(ENGINE_OBJ) $(MI_OBJS) $(LDFLAGS) -o $@
 	$(SIZE) $@
 
 # Fixed instrument type ID. With 0 the loader numbers plugins 100, 101, ... in filename
 # order, so installing or removing any .psyn that sorts earlier renumbers this one, and
-# MACRO.psyn itself would push OXIDE.psyn from 100 to 101. Saved patches and projects store
+# this plugin would renumber others that sort after it. Saved patches and projects store
 # the ID. Factory engines use 1-12. 700 is far from the dynamic counter, which also skips
 # registered IDs. Never change it once patches exist.
 TYPE_ID    := 700
 
-$(BUILD)/MACRO.psyn: $(BUILD)/MACRO.elf $(SDK)/tools/psyn_builder.py $(ROOT)/Makefile
+$(BUILD)/TRASH.psyn: $(BUILD)/TRASH.elf $(SDK)/tools/psyn_builder.py $(ROOT)/Makefile
 	$(PYTHON) $(SDK)/tools/psyn_builder.py \
 		--elf $< \
 		--out $@ \
-		--code-name "MACRO" \
-		--display-name "Macro Osc" \
-		--patch-folder "MACRO" \
+		--code-name "TRASH" \
+		--display-name "TRASH" \
+		--patch-folder "TRASH" \
 		--type-id-wave $(TYPE_ID) \
 		--type-id-play-tracker $(TYPE_ID) \
 		--default-voices 4 \
@@ -184,18 +184,19 @@ firmware:
 
 install:
 	@test -d "$(SD)/System/Synths" || { echo "No $(SD)/System/Synths - is the Tracker SD card mounted?"; exit 1; }
+	@test ! -e "$(SD)/System/Synths/MACRO.psyn" || { echo "Back up and remove MACRO.psyn first. It shares instrument ID 700 with TRASH."; exit 1; }
 	$(MAKE) clean
 	$(MAKE) all
 	$(MAKE) presets
-	/bin/cp -X $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn"
-	cmp $(BUILD)/MACRO.psyn "$(SD)/System/Synths/MACRO.psyn" && echo "Installed and verified $(SD)/System/Synths/MACRO.psyn"
-	mkdir -p "$(SD)/System/Synths/Patches/MACRO"
-	rsync -r --delete --exclude '._*' $(BUILD)/presets/MACRO/ "$(SD)/System/Synths/Patches/MACRO/"
+	/bin/cp -X $(BUILD)/TRASH.psyn "$(SD)/System/Synths/TRASH.psyn"
+	cmp $(BUILD)/TRASH.psyn "$(SD)/System/Synths/TRASH.psyn" && echo "Installed and verified $(SD)/System/Synths/TRASH.psyn"
+	mkdir -p "$(SD)/System/Synths/Patches/TRASH"
+	rsync -r --delete --exclude '._*' $(BUILD)/presets/TRASH/ "$(SD)/System/Synths/Patches/TRASH/"
 	# macOS writes ._<name> AppleDouble files on FAT; the Tracker would list them as patches.
 	dot_clean -m "$(SD)/System/Synths" || true
-	find "$(SD)/System/Synths/Patches/MACRO" -name '._*' -delete
-	@test "$$(find "$(SD)/System/Synths/Patches/MACRO" -name '._*' | wc -l | tr -d ' ')" = 0 || { echo "AppleDouble files remain on the card"; exit 1; }
-	diff -r -x '._*' $(BUILD)/presets/MACRO "$(SD)/System/Synths/Patches/MACRO" && echo "Installed and verified $$(find $(BUILD)/presets/MACRO -name '*.patch' | wc -l | tr -d ' ') presets"
+	find "$(SD)/System/Synths/Patches/TRASH" -name '._*' -delete
+	@test "$$(find "$(SD)/System/Synths/Patches/TRASH" -name '._*' | wc -l | tr -d ' ')" = 0 || { echo "AppleDouble files remain on the card"; exit 1; }
+	diff -r -x '._*' $(BUILD)/presets/TRASH "$(SD)/System/Synths/Patches/TRASH" && echo "Installed and verified $$(find $(BUILD)/presets/TRASH -name '*.patch' | wc -l | tr -d ' ') presets"
 
 # Keeps build/firmware: the patched firmware takes minutes to build and install runs clean.
 clean:
