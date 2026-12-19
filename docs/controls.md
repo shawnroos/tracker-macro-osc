@@ -43,7 +43,9 @@ Two models use these controls differently:
 
 * **Chiptune:** **Hit > Timbre** sets the length of each arpeggio note. The centre sustains.
   Turn either way for shorter notes. On the positive side (**+Bass**), the bass fades too.
-  On the negative side (**Lead**), only the lead fades. Hit Time still sets pitch and morph sweeps.
+  On the negative side (**Lead**), only the lead fades. Below +5%, some bass sustains.
+  In Pluck mode, TRASH fades out these sustained notes after key-up and any pending strikes.
+  Hit Time still sets pitch and morph sweeps.
 * **Speech:** above one third of the Harmonics range, **Hit > Pitch** controls **Inflection**
   and **Hit > Morph** controls **Speed**. **Hit > Timbre** still follows Hit Time.
 
@@ -105,6 +107,10 @@ At 120 BPM, 192, 256, 384 and 512 steps last 24, 32, 48 and 64 seconds respectiv
   for the same decay. If you set any **Level** amount, the display reads **Pluck via Level**.
   The routed signal replaces the automatic strike. Set all four Level amounts to zero
   to restore it.
+
+After key-up in Pluck mode, LFOs stop driving Level and Trigger. A one-shot envelope
+can still play the rest of a burst. Its final value cannot hold Level open or start
+another strike. Other destinations can still use that value.
 
 **Tail** sets how long the gate rings. **Brightness** changes how much high end you hear
 as it closes. For deep tremolo, use a short Tail.

@@ -27,9 +27,13 @@ make presets
 [Copy both to the SD card](../README.md#install-on-your-tracker). The preset ZIP contains
 the `TRASH/` patch folder only. The plugin is `build/TRASH.psyn`, separate from `build/presets/TRASH-384.zip`.
 
-> **Warning:** `make install` replaces the factory folder with `rsync --delete`.
-> It removes personal patches from that folder and overwrites files with matching names.
-> Back up the card first. Prefer the manual copy if you have edited patches.
+For a fresh card, `make install SD=/Volumes/TRACKER_P` rebuilds both files,
+checks for conflicting instrument IDs, then stages and checks the bank before
+activating the plugin. It refuses an existing TRASH bank or plugin. For an
+upgrade, back up the matching plugin and bank off the card first. Move them
+out of the synth folders, then install. Eject the card before you unplug it.
+
+`make clean` keeps local archives in `build/banks/` and `build/firmware/`.
 
 ## Audition the bank
 

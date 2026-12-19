@@ -164,6 +164,9 @@ void testEditorValues(const Plugin& plugin)
     CHECK(show(with(chip, hit), "Tail", .4f).starts_with("Hit only") &&
           show(with(chip, {{"Hit > Pitch", .3f}, {"Hit Time", 50}}), "Tail", .4f).starts_with("("),
           "Chiptune should only use Tail for linked Hit");
+    const Overrides boundary = {{"Model", 7}, {"Harmonics", 1.0f / 3}, {"Hit > Pitch", .5f}};
+    CHECK(show(boundary, "Hit > Pitch", .5f) == "(+50%)" && show(boundary, "Hit Time", 0) == "(Follow Tail)",
+          "Speech boundary incorrectly advertises a sweep");
     const Overrides speech = {{"Model", 7}, {"Harmonics", .5f}, {"Hit > Morph", .4f}};
     CHECK(show(speech, "Hit > Pitch", .5f) == "Inflection +50%" && show(speech, "Hit > Morph", -.5f) == "Speed -50%" &&
           show(speech, "Hit Time", 0) == "(Follow Tail)" &&
@@ -579,6 +582,55 @@ void testEveryRoute(const Plugin& plugin)
     CHECK(dead == 0, "%d routes had no measurable effect", dead);
 }
 
+void testLiveEnvelopeChange(const Plugin& plugin)
+{
+    for (const std::string env : {"Env 1", "Env 2"})
+    {
+        for (float shape : {kAdsr, kAr})
+        {
+            Session s(plugin, {{env + " Wave", shape}, {env + " Decay", .04f}, {"Tail", 0},
+                               {"Mode", env == "Env 1" ? 0 : kPing}, {env + " > Level", .6f}});
+            s.noteOn();
+            s.render(.5f);
+            CHECK(s.rms(.3f, .45f) > .05f, "missing sustain before AD change");
+            s.set(env + " Wave", kAd);
+            s.noteOff();
+            s.render(2);
+            CHECK(!s.active(), "%s stuck switching from shape %.0f to AD", env.c_str(), shape);
+        }
+    }
+}
+
+void testPluckRelease(const Plugin& plugin)
+{
+    std::printf("[pluck] release sustained endpoints, keep unfinished strikes\n");
+    const std::vector<NoteEvent> tap = {{0}, {.1f, false}};
+    const Overrides pluck = {{"Mode", kPing}, {"Tail", .05f}, {"Output", 3}};
+    for (const std::string env : {"Env 1", "Env 2"})
+    {
+        const Overrides ramp = with(pluck, {{env + " Wave", 5}, {env + " Duration", 1}});
+        const auto level = play(plugin, with(ramp, {{env + " > Level", 1}}), 3, tap);
+        CHECK(level.rms(.8f, .95f) > .05f && !level.active(),
+              "%s final value held Pluck open or ended early", env.c_str());
+        const auto late = play(plugin, with(ramp, {{env + " > Trigger", 1}}), 3, tap);
+        CHECK(late.rms(.51f, .55f) > .03f && !late.active(),
+              "%s missed a late strike after release", env.c_str());
+    }
+    // A silent Level cable must still replace the automatic strike when a
+    // finite Trigger pulse arrives after the LFO has stopped driving Level.
+    const auto muted = play(plugin, with(pluck, {{"Env 2 Wave", 5}, {"Env 2 Duration", 1},
+        {"Env 2 > Trigger", 1}, {"LFO 1 Wave", 4}, {"LFO 1 > Level", -1}}), 3, tap);
+    CHECK(muted.peak() < .001f && !muted.active(), "silent Level cable became an automatic strike");
+
+    for (float depth : {0.0f, -.7f, .02f})
+    {
+        const auto chip = play(plugin, with(pluck, {{"Model", 23}, {"Hit > Timbre", depth}}), 3, tap);
+        CHECK(rms(chip.R, 0, kSampleRate / 12) > .05f && !chip.active() &&
+              rms(chip.R, kSampleRate * 2, chip.R.size()) == 0,
+              "Chiptune bass did not release (depth %.2f)", depth);
+    }
+}
+
 void testSourceModes(const Plugin& plugin)
 {
     std::printf("[sources] both envelopes, independent loops, direct shapes and extended rates\n");
@@ -690,6 +742,8 @@ int main()
     testLfos(plugin);
     testEveryRoute(plugin);
     testSourceModes(plugin);
+    testPluckRelease(plugin);
+    testLiveEnvelopeChange(plugin);
     testRandomizer(plugin);
     reportCost(plugin);
 

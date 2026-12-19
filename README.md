@@ -44,7 +44,7 @@ Both envelopes and both LFOs support classic waves and wavetables. Each envelope
 
 This repository contains the source. [Build the plugin and presets](docs/build.md), then back up your SD card, including any patches you edited.
 
-> **Upgrading from Macro Osc?** Remove `MACRO.psyn` from the card before you install TRASH. Both use instrument ID 700. Keep the old plugin and its `Patches/MACRO/` folder together. Earlier development versions use different parameter IDs.
+> **Upgrading from Macro Osc?** Remove `MACRO.psyn` from the card before you install TRASH. Both use instrument ID 700. A saved project that uses ID 700 now loads TRASH. Projects with the earlier parameter layout are incompatible. To play those projects, restore the matching MACRO plugin and bank together on a separate card.
 
 Copy both items from the same build. The preset ZIP contains only the patches.
 

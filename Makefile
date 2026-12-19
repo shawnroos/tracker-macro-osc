@@ -39,7 +39,9 @@ COMMON     := -std=gnu++20 -includecstdint -felide-constructors -Wno-psabi \
 # Plaits headers are -isystem for the engine so their warnings do not bury ours.
 # Dependency files: -MD for the engine, because -MMD drops headers found via -isystem, which
 # is every Plaits header the engine inlines. Missing those once shipped a stale binary.
-ENGINE_FLAGS := $(COMMON) -MD -Wall -Wextra -isystem $(MI) $(SDK_INCLUDES)
+# Reassociation cancels WaveCursor's rounding correction in optimized builds.
+CLOCK_FLAGS := -ffast-math -fno-associative-math
+ENGINE_FLAGS := $(COMMON) $(CLOCK_FLAGS) -MD -Wall -Wextra -isystem $(MI) $(SDK_INCLUDES)
 MI_FLAGS     := $(COMMON) -MMD -I$(MI) -w
 
 LDFLAGS    := -nostartfiles --specs=nano.specs -T$(SDK)/tools/psyn.ld \
@@ -139,8 +141,6 @@ $(BUILD)/host/tuning_probe: $(ROOT)/host-test/tuning_probe.cpp $(MI_SRCS) $(MI_H
 probe: $(BUILD)/host/tuning_probe
 	$(BUILD)/host/tuning_probe
 
-# Install always ships a clean build: make 3.81 compares timestamps to the second, so an
-# edit landing in the same second as a build can be missed by an incremental build.
 # Parity of the ported Tracker wavetable shapes with the firmware's own code (see tools/).
 FW_WT := $(CE)/core/source/mtWavetableEnvelopes.cpp
 $(BUILD)/host/firmware_wt.inc: $(FW_WT) $(ROOT)/Makefile
@@ -154,7 +154,13 @@ $(BUILD)/host/wt_parity: $(ROOT)/tools/wt_parity.cpp $(ROOT)/third_party/polyend
 parity: $(BUILD)/host/wt_parity
 	$(BUILD)/host/wt_parity
 
-check: host-test probe parity
+$(BUILD)/host/clock_test: $(ROOT)/host-test/clock_test.cpp $(ENGINE_HDRS) $(MI_HDRS) $(ROOT)/Makefile
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) $(HOST_FLAGS) -O3 $(CLOCK_FLAGS) -w $< -o $@
+
+check: host-test probe parity $(BUILD)/host/clock_test
+	$(BUILD)/host/clock_test
+	$(PYTHON) $(ROOT)/host-test/install_test.py
 
 # Factory presets: encoded by tools/presets.py, checked with the firmware's own patch decoder
 # (Patch.pb.c + nanopb from vendor/tracker-ce), rendered from the decoded values.
@@ -182,25 +188,17 @@ firmware:
 	/bin/cp $(FW_SRC)/build/$(FW_NAME) $(BUILD)/firmware/$(FW_NAME)
 	@echo "Built $(BUILD)/firmware/$(FW_NAME)"
 
+# Fresh installs only. Check the card again after the clean rebuild.
 install:
-	@test -d "$(SD)/System/Synths" || { echo "No $(SD)/System/Synths - is the Tracker SD card mounted?"; exit 1; }
-	@test ! -e "$(SD)/System/Synths/MACRO.psyn" || { echo "Back up and remove MACRO.psyn first. It shares instrument ID 700 with TRASH."; exit 1; }
+	$(PYTHON) $(ROOT)/tools/install.py --check "$(SD)"
 	$(MAKE) clean
 	$(MAKE) all
 	$(MAKE) presets
-	/bin/cp -X $(BUILD)/TRASH.psyn "$(SD)/System/Synths/TRASH.psyn"
-	cmp $(BUILD)/TRASH.psyn "$(SD)/System/Synths/TRASH.psyn" && echo "Installed and verified $(SD)/System/Synths/TRASH.psyn"
-	mkdir -p "$(SD)/System/Synths/Patches/TRASH"
-	rsync -r --delete --exclude '._*' $(BUILD)/presets/TRASH/ "$(SD)/System/Synths/Patches/TRASH/"
-	# macOS writes ._<name> AppleDouble files on FAT; the Tracker would list them as patches.
-	dot_clean -m "$(SD)/System/Synths" || true
-	find "$(SD)/System/Synths/Patches/TRASH" -name '._*' -delete
-	@test "$$(find "$(SD)/System/Synths/Patches/TRASH" -name '._*' | wc -l | tr -d ' ')" = 0 || { echo "AppleDouble files remain on the card"; exit 1; }
-	diff -r -x '._*' $(BUILD)/presets/TRASH "$(SD)/System/Synths/Patches/TRASH" && echo "Installed and verified $$(find $(BUILD)/presets/TRASH -name '*.patch' | wc -l | tr -d ' ') presets"
+	$(PYTHON) $(ROOT)/tools/install.py "$(SD)"
 
-# Keeps build/firmware: the patched firmware takes minutes to build and install runs clean.
+# Neither firmware nor archived plugin/bank pairs are disposable build outputs.
 clean:
 	@mkdir -p $(BUILD)
-	find $(BUILD) -mindepth 1 -maxdepth 1 ! -name firmware -exec rm -rf {} +
+	find $(BUILD) -mindepth 1 -maxdepth 1 ! -name firmware ! -name banks -exec rm -rf {} +
 
 .PHONY: all host-test probe parity check mutate presets firmware install clean

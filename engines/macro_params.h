@@ -65,7 +65,7 @@ enum class Id : int
     kHitTime = kMatrix + 28,
 };
 
-inline constexpr int kModSources = 4; // Env 1, Env 2, LFO 1, LFO 2
+inline constexpr int kModSources = 4;
 // LFO 2's parameters mirror LFO 1's, one block later.
 constexpr Id forLfo(int lfo, Id lfo1Param)
 {
@@ -73,6 +73,14 @@ constexpr Id forLfo(int lfo, Id lfo1Param)
     return static_cast<Id>(static_cast<int>(lfo1Param) + lfo * kStride);
 }
 static_assert(forLfo(1, Id::kLfo1Retrig) == Id::kLfo2Retrig);
+
+// The two envelopes use identical blocks of consecutive parameters.
+constexpr int kEnvStride = static_cast<int>(Id::kEnv2Wave) - static_cast<int>(Id::kEnv1Wave);
+constexpr Id forEnv(bool second, Id first)
+{
+    return static_cast<Id>(static_cast<int>(first) + (second ? kEnvStride : 0));
+}
+static_assert(forEnv(true, Id::kEnv1WarpY) == Id::kEnv2WarpY);
 
 // Destinations: every input the hardware module takes as CV.
 enum class ModDest : int
@@ -117,6 +125,7 @@ inline constexpr std::array<const char*, 24> kModelNames = {
     "Hi-Hat",         "VA + Filter",   "Phase Dist",     "6-Op FM 1",  "6-Op FM 2",
     "6-Op FM 3",      "Wave Terrain",  "String Machine", "Chiptune",
 };
+inline constexpr int kSpeech = 7, kChiptune = 23; // menu indices, not Plaits engine IDs
 // Plaits registers the 8 newer engines first.
 constexpr int plaitsEngineForModel(int menuIndex) { return (menuIndex + 8) % 24; }
 
@@ -212,10 +221,51 @@ inline constexpr std::array<const char*, 25> kEnvWaves = {
     "User 001-016", "User 017-032", "User 033-048", "User 049-064",
     "User 065-080", "User 081-096", "User 097-112", "User 113-128",
 };
-inline constexpr auto kLfoWaves = std::span(kEnvWaves).subspan(3);
+enum class EnvType : int { kAdsr, kAd, kAr, kWave };
+constexpr int kStageShapes = static_cast<int>(EnvType::kWave);
+constexpr int kClassicWaves = -static_cast<int>(Wave::kSine);
+inline constexpr auto kLfoWaves = std::span(kEnvWaves).subspan(kStageShapes);
 constexpr int waveCode(int index, int frame)
 {
-    return index < 6 ? index - 6 : (index - 6) * 16 + frame;
+    const int family = index - kClassicWaves;
+    return family < 0 ? family : family * 16 + frame;
+}
+
+// Shared by the editor and the DSP. A stage never uses the saved wave clock;
+// a one-shot always uses seconds, even if it used to be a synced loop.
+struct EnvelopeMode
+{
+    int shape;
+    bool loop;
+    int rate; // zero = free; synced choices have a one-position offset from LFOs
+
+    EnvType type() const { return static_cast<EnvType>(std::min(shape, kStageShapes)); }
+    bool wave() const { return shape >= kStageShapes; }
+    bool synced() const { return wave() && loop && rate > 0; }
+    bool uses(Id field, bool ampFade) const
+    {
+        switch (field)
+        {
+            case Id::kEnv1Frame: return shape >= kStageShapes + kClassicWaves;
+            case Id::kEnv1Rate: return wave() && loop;
+            case Id::kEnv1Attack: return !wave();
+            case Id::kEnv1Decay: return type() == EnvType::kAdsr || type() == EnvType::kAd;
+            case Id::kEnv1Sustain: return type() == EnvType::kAdsr;
+            case Id::kEnv1Release: return ampFade || (!wave() && (type() != EnvType::kAd || loop));
+            case Id::kEnv1Duration: return wave() && !synced();
+            case Id::kEnv1Hold: return wave() && !loop;
+            case Id::kEnv1WarpX:
+            case Id::kEnv1WarpY: return wave();
+            default: return true;
+        }
+    }
+};
+
+template<class Select>
+EnvelopeMode envelopeMode(bool second, Select select)
+{
+    return { select(forEnv(second, Id::kEnv1Wave)), select(forEnv(second, Id::kEnv1Loop)) != 0,
+             select(forEnv(second, Id::kEnv1Rate)) };
 }
 inline constexpr std::array<const char*, 2> kLoopNames = { "Off", "On" };
 inline constexpr auto kSyncLabels = [] {
@@ -359,6 +409,8 @@ class EditorValues
 
     std::string display(Id id, float v) const
     {
+        v = std::clamp(v, spec(id).min, spec(id).max);
+        if (id >= Id::kHitPitch && id <= Id::kHitMorph) return hitAmount(id, v);
         const auto text = format(id, v);
         switch (id)
         {
@@ -371,11 +423,8 @@ class EditorValues
                 if (id == Id::kTail && selected(Id::kHitTime) == 0 && usesHit()) return "Hit only " + text;
                 return inactive(text);
             case Id::kHitTime: return usesHit() ? text : inactive(text);
-            case Id::kHitPitch:
-            case Id::kHitTimbre:
-            case Id::kHitMorph: return hitAmount(id, v);
-            case Id::kLfo1Frame: return selected(Id::kLfo1Wave) < 6 ? inactive(text) : text;
-            case Id::kLfo2Frame: return selected(Id::kLfo2Wave) < 6 ? inactive(text) : text;
+            case Id::kLfo1Frame: return selected(Id::kLfo1Wave) < kClassicWaves ? inactive(text) : text;
+            case Id::kLfo2Frame: return selected(Id::kLfo2Wave) < kClassicWaves ? inactive(text) : text;
             default:
                 if (id >= Id::kEnv1Wave && id <= Id::kEnv2WarpY && !usesEnvelopeField(id))
                     return inactive(text);
@@ -385,7 +434,6 @@ class EditorValues
 
   private:
     const Patch& patch;
-    static constexpr int kSpeech = 7, kChiptune = 23; // menu indices, not Plaits engine IDs
     static std::string inactive(const std::string& text) { return "(" + text + ")"; }
     float read(Id id) const { return patch.getParamValue(static_cast<int>(id)).value_or(spec(id).def); }
     int selected(Id id) const { return static_cast<int>(std::lround(read(id))); }
@@ -406,6 +454,11 @@ class EditorValues
         return native && !routed(ModDest::kModel);
     }
 
+    // Speech attenuates the sweep to zero at group 2. The LPC controls start
+    // strictly above it. With CV on either selector a strike can leave this region.
+    float speechGroup() const { return read(Id::kHarmonics) * 6; }
+    bool fixedSpeech() const { return !routed(ModDest::kHarmonics) && !routed(ModDest::kModel); }
+
     bool usesHit() const
     {
         const int model = selected(Id::kModel);
@@ -413,8 +466,7 @@ class EditorValues
         const bool pitchOrMorph = read(Id::kHitPitch) != 0 || read(Id::kHitMorph) != 0;
         if (model == kChiptune && !routed(ModDest::kModel)) return pitchOrMorph;
         // Speech fades out the pitch/morph sweeps, but not the timbre sweep.
-        if (model == kSpeech && read(Id::kHarmonics) * 6 >= 2 &&
-            !routed(ModDest::kHarmonics) && !routed(ModDest::kModel)) return timbre;
+        if (model == kSpeech && speechGroup() >= 2 && fixedSpeech()) return timbre;
         return timbre || pitchOrMorph;
     }
 
@@ -423,8 +475,9 @@ class EditorValues
         const int model = selected(Id::kModel);
         if (model == kChiptune && id == Id::kHitTimbre) return chipLength(v);
         const auto amount = fmt::format("{:+.0f}%", v * 100.0f);
-        if (model == kSpeech && read(Id::kHarmonics) * 6 > 2)
+        if (model == kSpeech && id != Id::kHitTimbre && speechGroup() >= 2)
         {
+            if (speechGroup() == 2) return fixedSpeech() ? inactive(amount) : amount;
             if (id == Id::kHitPitch) return "Inflection " + amount;
             if (id == Id::kHitMorph) return "Speed " + amount;
         }
@@ -433,29 +486,10 @@ class EditorValues
 
     bool usesEnvelopeField(Id id) const
     {
-        // Both envelopes have the same field order.
         const bool second = id >= Id::kEnv2Wave;
-        constexpr int stride = static_cast<int>(Id::kEnv2Wave) - static_cast<int>(Id::kEnv1Wave);
-        const auto field = static_cast<Id>(static_cast<int>(id) - (second ? stride : 0));
-        const int shape = selected(second ? Id::kEnv2Wave : Id::kEnv1Wave);
-        const bool wave = shape >= 3;
-        const bool loop = selected(second ? Id::kEnv2Loop : Id::kEnv1Loop) != 0;
-        switch (field)
-        {
-            case Id::kEnv1Frame: return shape >= 9;
-            case Id::kEnv1Rate: return wave && loop;
-            case Id::kEnv1Attack: return !wave;
-            case Id::kEnv1Decay: return shape == 0 || shape == 1;
-            case Id::kEnv1Sustain: return shape == 0;
-            case Id::kEnv1Release:
-                // Follow also uses Env 1 Release for the output fade on AD and waves.
-                return (!second && selected(Id::kAmpMode) == 0) || (!wave && (shape != 1 || loop));
-            case Id::kEnv1Duration: return wave && (!loop || selected(second ? Id::kEnv2Rate : Id::kEnv1Rate) == 0);
-            case Id::kEnv1Hold: return wave && !loop;
-            case Id::kEnv1WarpX:
-            case Id::kEnv1WarpY: return wave;
-            default: return true;
-        }
+        const auto field = static_cast<Id>(static_cast<int>(id) - (second ? kEnvStride : 0));
+        const auto mode = envelopeMode(second, [this](Id param) { return selected(param); });
+        return mode.uses(field, !second && selected(Id::kAmpMode) == static_cast<int>(AmpMode::kGate));
     }
 
     std::string format(Id id, float v) const

@@ -536,6 +536,8 @@ def decode_check(path, m6, ids):
     return typ, params, macros, modifiers
 
 def main():
+    if not __debug__:
+        sys.exit('Preset verification requires Python assertions. Disable -O and PYTHONOPTIMIZE.')
     os.makedirs(OUT, exist_ok=True); os.makedirs(AUDITION, exist_ok=True)
     tsv = os.path.join(BUILD, 'presets', 'params.tsv')
     subprocess.run([TOOL, 'dump-params', tsv], check=True, capture_output=True)
@@ -573,6 +575,8 @@ def main():
             assert f32(decoded[i]) == f32(values[i]), (path, i, decoded[i], values[i])
         return path, decoded, modifiers
 
+    trigger_ids = [ids[f'{name} > Trigger'] for name in SRC.values()]
+
     def render(entries, transpose=0, manifest='render.txt'):
         lst = os.path.join(BUILD, 'presets', manifest)
         with open(lst, 'w') as f:
@@ -585,8 +589,11 @@ def main():
             if line.startswith('STAT'):
                 _, wav, peak, rms, finite, asleep, dur = line.split('\t')
                 stats[wav] = dict(peak=float(peak), rms=float(rms), finite=finite == '1', asleep=asleep == '1', dur=float(dur))
-        for p, _, wav in entries:
-            assert stats[wav]['finite'] and stats[wav]['peak'] > 0.005, (p['name'], transpose, stats[wav])
+        for p, decoded, wav in entries:
+            st = stats[wav]
+            assert st['finite'] and st['peak'] > 0.005, (p['name'], transpose, st)
+            if any(decoded[i] for i in trigger_ids) and not st['asleep']:
+                raise ValueError((p['name'], manifest, transpose, 'Trigger still active'))
         return stats
 
     # Pass 1: Volume 1, measure. Pass 2: Volume set for an even level, re-encode and re-render.
@@ -620,8 +627,7 @@ def main():
     rows, problems = [], []
     for p, decoded, wav in final:
         st = s2[wav]
-        clocked = any(src.startswith('l') and dest == 'Trigger' for src, dest, _ in p.get('routes', []))
-        if not 0.02 <= st['peak'] <= 0.95 or (clocked and not st['asleep']):
+        if not 0.02 <= st['peak'] <= 0.95:
             problems.append((p['name'], st))
         rows.append((p, st, wav))
     for knob, previews in turns.items():
@@ -630,8 +636,6 @@ def main():
             st = stats[wav]
             if not .015 <= st['peak'] <= .95 or not .012 <= st['rms'] <= .22:
                 problems.append((p['name'], knob, st))
-            if any(d == 'Trigger' for _, d, _ in p.get('routes', [])) and not st['asleep']:
-                problems.append((p['name'], knob, 'still active'))
     for base, half, full in zip(final, *turns.values()):
         for a, b in ((base, half), (base, full), (half, full)):
             if filecmp.cmp(a[2], b[2], shallow=False):

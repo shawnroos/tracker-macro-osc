@@ -101,6 +101,38 @@ struct TriggerInput
     int lowBlocks = 0;
 };
 
+// A released Pluck may still have a finite burst to play. Continuous sources and
+// completed waves keep their tone modulation but cannot hold LEVEL or TRIGGER high.
+struct ModulationFrame
+{
+    struct Source { float value; bool pending; };
+    // A Level cable stays patched when its source stops: silence is not an
+    // automatic strike, even if a delayed trigger arrives after note-off.
+    struct Input { float value = 0; bool connected = false; bool routed = false; };
+    std::array<Input, static_cast<int>(ModDest::kCount)> inputs{};
+
+    ModulationFrame(const std::array<float, kNumParams>& params, bool releasedPluck,
+                    const std::array<Source, kModSources>& sources)
+    {
+        for (int dest = 0; dest < static_cast<int>(inputs.size()); ++dest)
+        {
+            const bool finiteOnly = releasedPluck &&
+                (dest == static_cast<int>(ModDest::kTrigger) || dest == static_cast<int>(ModDest::kLevel));
+            for (int src = 0; src < kModSources; ++src)
+            {
+                const float amount = params[depthIndex(dest, src)];
+                if (amount == 0) continue;
+                inputs[dest].connected = true;
+                if (finiteOnly && !sources[src].pending) continue;
+                inputs[dest].value += amount * sources[src].value;
+                inputs[dest].routed = true;
+            }
+        }
+    }
+
+    Input operator[](ModDest dest) const { return inputs[static_cast<int>(dest)]; }
+};
+
 // Amp policy: what drives Plaits' LEVEL input, the fade applied after Plaits, and when the
 // voice may sleep.
 //   Follow Env 1: Env 1 opens the low-pass gate (plus any CV routed to Level). With LEVEL patched,
@@ -115,14 +147,19 @@ struct AmpStage
     struct Input
     {
         bool gateMode;
-        bool keyHeld;
         bool releasing; // Gate mode: Env 1 is done with this note
         float env1Level;
         float releaseSeconds;
-        float levelCv;
-        bool levelRouted;
+        ModulationFrame::Input level;
         bool triggerRouted;
     };
+
+    // ChiptuneEngine mixes the envelope into the bass at clamp(depth * 20).
+    // Below +5% the bass sustains, even if only Main is being monitored.
+    static bool needsChipFade(const plaits::Voice& voice, float depth)
+    {
+        return voice.active_engine() == plaitsEngineForModel(kChiptune) && depth < .05f;
+    }
 
     float fade = 1.0f;
 
@@ -139,17 +176,17 @@ struct AmpStage
 
     void driveLevel(const Input& in, plaits::Modulations& mods) const
     {
-        mods.level_patched = in.gateMode || in.levelRouted;
-        mods.level = mods.level_patched ? lpgLevel((in.gateMode ? in.env1Level : 0.0f) + in.levelCv) : 0.0f;
+        mods.level_patched = in.gateMode || in.level.connected;
+        mods.level = mods.level_patched ? lpgLevel((in.gateMode ? in.env1Level : 0.0f) + in.level.value) : 0.0f;
     }
 
     // Moves `fade` to its value at the end of the block and returns its value at the start.
-    float advanceFade(const Input& in, float dt)
+    float advanceFade(const Input& in, float dt, bool releaseChip)
     {
         const float start = fade;
-        if (in.gateMode && in.releasing)
+        if ((in.gateMode && in.releasing) || releaseChip)
         {
-            fade -= fade * onePole(dt, in.releaseSeconds);
+            fade -= fade * onePole(dt, releaseChip ? 0.015f : in.releaseSeconds);
             if (fade < 1e-4f)
             {
                 fade = 0.0f;
@@ -170,9 +207,10 @@ struct AmpStage
         {
             return in.releasing && fade == 0.0f; // output is exactly zero from here
         }
-        if (in.keyHeld && (in.triggerRouted || in.levelRouted))
+        if (in.triggerRouted || in.level.routed)
         {
-            return false; // a CV can still strike or open the gate while the key is held
+            ageBlocks = 0; // allow the final edge to pass through Plaits' trigger delay
+            return false;
         }
         if (ageBlocks <= kTriggerSettleBlocks)
         {
@@ -434,22 +472,18 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
 
     EnvelopeSource::Shape envelopeShape(bool second) const
     {
-        const int shape = choice(second ? Id::kEnv2Wave : Id::kEnv1Wave);
-        const bool useWave = shape >= 3;
+        const auto mode = envelopeMode(second, [this](Id id) { return choice(id); });
+        auto setting = [&](Id id) { return choice(forEnv(second, id)); };
+        auto continuous = [&](Id id) { return value(forEnv(second, id)); };
         return {
-            .useWave = useWave,
-            .stages = { useWave ? EnvType::kAdsr : static_cast<EnvType>(shape),
-                        value(second ? Id::kEnv2Attack : Id::kEnv1Attack),
-                        value(second ? Id::kEnv2Decay : Id::kEnv1Decay),
-                        value(second ? Id::kEnv2Sustain : Id::kEnv1Sustain),
-                        value(second ? Id::kEnv2Release : Id::kEnv1Release),
-                        choice(second ? Id::kEnv2Loop : Id::kEnv1Loop) != 0 },
-            .wave = useWave ? waveCode(shape - 3, choice(second ? Id::kEnv2Frame : Id::kEnv1Frame)) : 0,
-            .warpX = choice(second ? Id::kEnv2WarpX : Id::kEnv1WarpX),
-            .warpY = choice(second ? Id::kEnv2WarpY : Id::kEnv1WarpY),
-            .duration = value(second ? Id::kEnv2Duration : Id::kEnv1Duration),
-            .sustain = static_cast<float>(choice(second ? Id::kEnv2Hold : Id::kEnv1Hold)) * 0.01f,
-            .rate = choice(second ? Id::kEnv2Rate : Id::kEnv1Rate),
+            .mode = mode,
+            .stages = { continuous(Id::kEnv1Attack), continuous(Id::kEnv1Decay),
+                        continuous(Id::kEnv1Sustain), continuous(Id::kEnv1Release) },
+            .wave = mode.wave() ? waveCode(mode.shape - kStageShapes, setting(Id::kEnv1Frame)) : 0,
+            .warpX = setting(Id::kEnv1WarpX),
+            .warpY = setting(Id::kEnv1WarpY),
+            .duration = continuous(Id::kEnv1Duration),
+            .sustain = static_cast<float>(setting(Id::kEnv1Hold)) * 0.01f,
         };
     }
 
@@ -459,38 +493,20 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         const bool gateMode = choice(Id::kAmpMode) == static_cast<int>(AmpMode::kGate);
         env1.tick(dt, gate, tempoBpm, envelopeShape(false));
         env2.tick(dt, gate, tempoBpm, envelopeShape(true));
-        const float sources[kModSources] = {
-            env1.level,
-            env2.level,
-            lfo[0].tick(dt, tempoBpm, lfoShape(0)),
-            lfo[1].tick(dt, tempoBpm, lfoShape(1)),
-        };
-        float cv[static_cast<int>(ModDest::kCount)] = {};
-        unsigned routedMask = 0;
-        for (int dest = 0; dest < static_cast<int>(ModDest::kCount); ++dest)
-        {
-            // Stop free-running LFOs from sustaining Ping after note-off.
-            // Finite envelope strikes (e.g. Metal Hat) may still complete.
-            const bool stopLfos = !gate && !gateMode &&
-                (dest == static_cast<int>(ModDest::kTrigger) || dest == static_cast<int>(ModDest::kLevel));
-            for (int src = 0; src < kModSources; ++src)
-            {
-                if (stopLfos && src >= 2) break;
-                const float amount = params[depthIndex(dest, src)];
-                if (amount == 0.0f) continue;
-                cv[dest] += amount * sources[src];
-                routedMask |= 1u << dest;
-            }
-        }
-        auto cvFor = [&](ModDest d) { return cv[static_cast<int>(d)]; };
-        auto isRouted = [&](ModDest d) { return ((routedMask >> static_cast<int>(d)) & 1u) != 0; };
+        const bool releasedPluck = !gate && !gateMode;
+        const ModulationFrame cv(params, releasedPluck, {{
+            {env1.level, env1.pending},
+            {env2.level, env2.pending},
+            {lfo[0].tick(dt, tempoBpm, lfoShape(0)), false},
+            {lfo[1].tick(dt, tempoBpm, lfoShape(1)), false},
+        }});
 
         plaitsPatch.engine = plaitsEngineForModel(choice(Id::kModel));
         plaitsPatch.note = currentNote + std::round(value(Id::kTune)) + value(Id::kFine) * 0.01f + pitchBendSemitones +
-                           cvFor(ModDest::kPitch) * kPitchModSemitones;
+                           cv[ModDest::kPitch].value * kPitchModSemitones;
         plaitsPatch.harmonics = value(Id::kHarmonics);
-        plaitsPatch.timbre = value(Id::kTimbre) + cvFor(ModDest::kTimbre); // Plaits clamps after its own env
-        plaitsPatch.morph = value(Id::kMorph) + cvFor(ModDest::kMorph);
+        plaitsPatch.timbre = value(Id::kTimbre) + cv[ModDest::kTimbre].value; // Plaits clamps after its own env
+        plaitsPatch.morph = value(Id::kMorph) + cv[ModDest::kMorph].value;
         plaitsPatch.frequency_modulation_amount = value(Id::kHitPitch);
         plaitsPatch.timbre_modulation_amount = value(Id::kHitTimbre);
         plaitsPatch.morph_modulation_amount = value(Id::kHitMorph);
@@ -498,27 +514,27 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         const int time = choice(Id::kHitTime);
         plaitsPatch.hit_time = time == 0 ? plaitsPatch.decay : hitSetting(time);
         plaitsPatch.lpg_colour = value(Id::kBrightness);
-        plaitsMods.harmonics = cvFor(ModDest::kHarmonics);
-        plaitsMods.engine = cvFor(ModDest::kModel);
-        plaitsMods.trigger = trigger.next(gate, isRouted(ModDest::kTrigger), cvFor(ModDest::kTrigger)) ? 1.0f : 0.0f;
+        plaitsMods.harmonics = cv[ModDest::kHarmonics].value;
+        plaitsMods.engine = cv[ModDest::kModel].value;
+        plaitsMods.trigger = trigger.next(gate, cv[ModDest::kTrigger].routed, cv[ModDest::kTrigger].value) ? 1.0f : 0.0f;
         plaitsMods.trigger_patched = true;
 
         const AmpStage::Input ampInput{
             .gateMode = gateMode,
-            .keyHeld = gate,
             .releasing = env1.releasing,
             .env1Level = env1.level,
             .releaseSeconds = value(Id::kEnv1Release),
-            .levelCv = cvFor(ModDest::kLevel),
-            .levelRouted = isRouted(ModDest::kLevel),
-            .triggerRouted = isRouted(ModDest::kTrigger),
+            .level = cv[ModDest::kLevel],
+            .triggerRouted = cv[ModDest::kTrigger].routed,
         };
         amp.driveLevel(ampInput, plaitsMods);
 
         plaitsVoice.Render(plaitsPatch, plaitsMods, frames.data(), plaits::kBlockSize);
 
         // Into the FIFO with the fade ramped across the block.
-        float fade = amp.advanceFade(ampInput, dt);
+        const bool releaseChip = releasedPluck && !ampInput.triggerRouted &&
+                                 AmpStage::needsChipFade(plaitsVoice, plaitsPatch.timbre_modulation_amount);
+        float fade = amp.advanceFade(ampInput, dt, releaseChip);
         const float fadeStep = (amp.fade - fade) / static_cast<float>(plaits::kBlockSize);
         float peak = 0.0f;
         for (size_t i = 0; i < plaits::kBlockSize; ++i)
