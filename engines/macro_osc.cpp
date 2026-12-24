@@ -109,28 +109,27 @@ struct ModulationFrame
     // A Level cable stays patched when its source stops: silence is not an
     // automatic strike, even if a delayed trigger arrives after note-off.
     struct Input { float value = 0; bool connected = false; bool routed = false; };
-    std::array<Input, static_cast<int>(ModDest::kCount)> inputs{};
+    const std::array<float, kNumParams>& params;
+    bool releasedPluck;
+    std::array<Source, kModSources> sources;
 
-    ModulationFrame(const std::array<float, kNumParams>& params, bool releasedPluck,
-                    const std::array<Source, kModSources>& sources)
+    // Resolve each input once at its use site. Only Level and Trigger need
+    // connection state; the tone inputs consume just the sum.
+    Input operator[](ModDest dest) const
     {
-        for (int dest = 0; dest < static_cast<int>(inputs.size()); ++dest)
+        const bool finiteOnly = releasedPluck && (dest == ModDest::kTrigger || dest == ModDest::kLevel);
+        Input input;
+        for (int src = 0; src < kModSources; ++src)
         {
-            const bool finiteOnly = releasedPluck &&
-                (dest == static_cast<int>(ModDest::kTrigger) || dest == static_cast<int>(ModDest::kLevel));
-            for (int src = 0; src < kModSources; ++src)
-            {
-                const float amount = params[depthIndex(dest, src)];
-                if (amount == 0) continue;
-                inputs[dest].connected = true;
-                if (finiteOnly && !sources[src].pending) continue;
-                inputs[dest].value += amount * sources[src].value;
-                inputs[dest].routed = true;
-            }
+            const float amount = params[depthIndex(static_cast<int>(dest), src)];
+            if (amount == 0) continue;
+            input.connected = true;
+            if (finiteOnly && !sources[src].pending) continue;
+            input.value += amount * sources[src].value;
+            input.routed = true;
         }
+        return input;
     }
-
-    Input operator[](ModDest dest) const { return inputs[static_cast<int>(dest)]; }
 };
 
 // Amp policy: what drives Plaits' LEVEL input, the fade applied after Plaits, and when the
@@ -494,12 +493,12 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         env1.tick(dt, gate, tempoBpm, envelopeShape(false));
         env2.tick(dt, gate, tempoBpm, envelopeShape(true));
         const bool releasedPluck = !gate && !gateMode;
-        const ModulationFrame cv(params, releasedPluck, {{
+        const ModulationFrame cv{params, releasedPluck, {{
             {env1.level, env1.pending},
             {env2.level, env2.pending},
             {lfo[0].tick(dt, tempoBpm, lfoShape(0)), false},
             {lfo[1].tick(dt, tempoBpm, lfoShape(1)), false},
-        }});
+        }}};
 
         plaitsPatch.engine = plaitsEngineForModel(choice(Id::kModel));
         plaitsPatch.note = currentNote + std::round(value(Id::kTune)) + value(Id::kFine) * 0.01f + pitchBendSemitones +
@@ -516,7 +515,8 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         plaitsPatch.lpg_colour = value(Id::kBrightness);
         plaitsMods.harmonics = cv[ModDest::kHarmonics].value;
         plaitsMods.engine = cv[ModDest::kModel].value;
-        plaitsMods.trigger = trigger.next(gate, cv[ModDest::kTrigger].routed, cv[ModDest::kTrigger].value) ? 1.0f : 0.0f;
+        const auto triggerInput = cv[ModDest::kTrigger];
+        plaitsMods.trigger = trigger.next(gate, triggerInput.routed, triggerInput.value) ? 1.0f : 0.0f;
         plaitsMods.trigger_patched = true;
 
         const AmpStage::Input ampInput{
@@ -525,7 +525,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
             .env1Level = env1.level,
             .releaseSeconds = value(Id::kEnv1Release),
             .level = cv[ModDest::kLevel],
-            .triggerRouted = cv[ModDest::kTrigger].routed,
+            .triggerRouted = triggerInput.routed,
         };
         amp.driveLevel(ampInput, plaitsMods);
 
