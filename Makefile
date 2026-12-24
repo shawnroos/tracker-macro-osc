@@ -117,7 +117,7 @@ $(BUILD)/host/macro_osc.o: $(ROOT)/engines/macro_osc.cpp $(ENGINE_HDRS) $(MI_HDR
 
 HOST_PLUGIN := $(BUILD)/host/macro_osc.o $(HOST_MI_OBJS)
 
-$(BUILD)/host/host_test.o: $(ROOT)/host-test/host_test.cpp $(ROOT)/host-test/harness.h $(ROOT)/Makefile
+$(BUILD)/host/host_test.o: $(ROOT)/host-test/host_test.cpp $(ROOT)/host-test/harness.h $(MI_HDRS) $(ROOT)/Makefile
 	@mkdir -p $(dir $@)
 	$(HOST_CXX) $(HOST_FLAGS) -w -c $< -o $@
 

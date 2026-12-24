@@ -27,11 +27,12 @@
 // LPC10 encoded words extracted from various TI ROMs.
 
 #include "plaits/dsp/speech/lpc_speech_synth_words.h"
+#include "plaits/dsp/speech/lpc_speech_synth_decoder.h"
 
 namespace plaits {
+namespace {
 
-/* extern */
-const uint8_t bank_0[] = {
+constexpr uint8_t bank_0[] = {
   // red
   0x30, 0x4a, 0x57, 0xd8, 0x23, 0x2c, 0xc9, 0xa9,
   0x62, 0xa1, 0x88, 0xb2, 0x36, 0xa7, 0xca, 0x95,
@@ -198,8 +199,7 @@ const uint8_t bank_0[] = {
   0x08, 0x90, 0x94, 0x39, 0x00, 0xc0, 0xff
 };
 
-/* extern */
-const uint8_t bank_1[] = {
+constexpr uint8_t bank_1[] = {
   // zero
   0x69, 0xfc, 0x59, 0xdd, 0x51, 0xd5, 0xd7, 0xa1,
   0x8f, 0x0a, 0x78, 0xc0, 0x52, 0x01, 0x0f, 0x50,
@@ -332,8 +332,7 @@ const uint8_t bank_1[] = {
   0xd9, 0x85, 0xff
 };
 
-/* extern */
-const uint8_t bank_2[] = {
+constexpr uint8_t bank_2[] = {
   // a
   0xa5, 0x2f, 0x96, 0xad, 0x7b, 0x6a, 0x9f, 0x6a,
   0xe4, 0x20, 0x8d, 0x9c, 0x73, 0xf3, 0x9b, 0xdd,
@@ -569,8 +568,7 @@ const uint8_t bank_2[] = {
   0x75, 0x5e, 0xe1, 0xff
 };
 
-/* extern */
-const uint8_t bank_3[] = {
+constexpr uint8_t bank_3[] = {
   // alpha
   0x63, 0xac, 0x21, 0xb4, 0x3c, 0x16, 0xaf, 0xb2,
   0x84, 0xd2, 0x0a, 0x5f, 0xb3, 0xf2, 0xe2, 0xda,
@@ -926,8 +924,7 @@ const uint8_t bank_3[] = {
   0x9d, 0xee, 0xc9, 0x79, 0xe2, 0xe1, 0x1f, 0xf8
 };
 
-/* extern */
-const uint8_t bank_4[] = {
+constexpr uint8_t bank_4[] = {
   // analog
   0xa7, 0xa8, 0x51, 0xc3, 0x3b, 0xa4, 0x9c, 0xbc,
   0x66, 0x73, 0x8f, 0xb2, 0x73, 0xf2, 0x1a, 0x35,
@@ -1561,13 +1558,20 @@ const uint8_t bank_4[] = {
   0xe0, 0xff
 };
 
-/* extern */
-const LPCSpeechSynthWordBankData word_banks_[] = {
-  { bank_0, 1233 },
-  { bank_1, 900 },
-  { bank_2, 1552 },
-  { bank_3, 2524 },
-  { bank_4, 4802 },
+constexpr auto words_0 = lpc_decoder::MakeBank<bank_0>();
+constexpr auto words_1 = lpc_decoder::MakeBank<bank_1>();
+constexpr auto words_2 = lpc_decoder::MakeBank<bank_2>();
+constexpr auto words_3 = lpc_decoder::MakeBank<bank_3>();
+constexpr auto words_4 = lpc_decoder::MakeBank<bank_4>();
+
+}  // namespace
+
+constexpr LPCSpeechSynthWordBankData word_banks_[] = {
+  words_0.view(),
+  words_1.view(),
+  words_2.view(),
+  words_3.view(),
+  words_4.view(),
 };
 
 }  // namespace plaits

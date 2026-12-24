@@ -5,6 +5,7 @@
 // fail by breaking the engine; README.md lists the mutations that were tried.
 
 #include "harness.h"
+#include "plaits/dsp/speech/lpc_speech_synth_words.h"
 #include "stmlib/utils/random.h"
 
 #include <chrono>
@@ -313,6 +314,52 @@ void testPingSleepFollowsTheLpg(const Plugin& plugin)
     CHECK(va > 0.0f, "VA ping never slept within 8 s");
     CHECK(particle >= 0.9f * va, "sparse Particle slept at %.2fs, before the LPG closed (VA %.2fs)", particle, va);
     CHECK(speech > 0.3f, "Speech slept after only %.2fs (or never slept: -1)", speech);
+}
+
+void testSpeechBanks()
+{
+    std::printf("[speech] all LPC frames and word boundaries match the original decoder\n");
+    // FNV-1a over the little-endian frames and then the boundary indices,
+    // captured from the packed, runtime-decoding TRASH build 7a48b309.
+    static_assert(sizeof(plaits::LPCSpeechSynth::Frame) == 14 && sizeof(int) == 4);
+    constexpr uint32_t expected[] = { 0x4b953df5u, 0xe4c9acc0u, 0x762895c2u, 0x77b80f2cu, 0x1a990b17u };
+    static_assert(std::size(expected) == LPC_SPEECH_SYNTH_NUM_WORD_BANKS);
+
+    uint8_t a[16384]{}, b[16384]{};
+    stmlib::BufferAllocator ramA(a, sizeof(a)), ramB(b, sizeof(b));
+    plaits::LPCSpeechSynthWordBank first, second;
+    first.Init(plaits::word_banks_, LPC_SPEECH_SYNTH_NUM_WORD_BANKS, &ramA);
+    second.Init(plaits::word_banks_, LPC_SPEECH_SYNTH_NUM_WORD_BANKS, &ramB);
+    CHECK(first.Load(0), "first bank did not arm");
+    for (int i = 0; i < LPC_SPEECH_SYNTH_NUM_WORD_BANKS; ++i)
+    {
+        const auto& bank = plaits::word_banks_[i];
+        uint32_t hash = 2166136261u;
+        auto add = [&](const void* data, size_t bytes)
+        {
+            auto p = static_cast<const unsigned char*>(data);
+            while (bytes--) hash = (hash ^ *p++) * 16777619u;
+        };
+        add(bank.frames, bank.num_frames * sizeof(*bank.frames));
+        add(bank.word_boundaries, (bank.num_words + 1) * sizeof(*bank.word_boundaries));
+        CHECK(hash == expected[i], "LPC bank %d differs from runtime decoder", i);
+        const plaits::LPCSpeechSynth::Frame lookahead{};
+        CHECK(std::memcmp(bank.frames + bank.num_frames, &lookahead, sizeof(lookahead)) == 0,
+              "bank %d needs a silent lookahead frame", i);
+
+        CHECK(second.Load(i) && !second.Load(i), "bank %d must restart exactly once", i);
+        CHECK(second.frames() == bank.frames && first.frames() == plaits::word_banks_[0].frames,
+              "speech voices must select shared tables independently");
+        // SixOpEngine reads 12 floats at byte 384 on a live model switch.
+        const auto* decoded = reinterpret_cast<const uint8_t*>(bank.frames);
+        CHECK(std::memcmp(b + 384, decoded + 384, 48) == 0, "bank %d changed the Speech -> FM handoff", i);
+        int start, end;
+        second.GetWordBoundaries(1.0f, &start, &end);
+        CHECK(start == bank.word_boundaries[bank.num_words - 1] && end == bank.num_frames - 1,
+              "last word of bank %d is not selectable", i);
+    }
+    first.Reset();
+    CHECK(first.Load(0), "reset must re-arm the same bank");
 }
 
 void testSlowSpeechWord(const Plugin& plugin)
@@ -734,6 +781,7 @@ int main()
     testTuning(plugin);
     testPingAndRetrigger(plugin);
     testPingSleepFollowsTheLpg(plugin);
+    testSpeechBanks();
     testSlowSpeechWord(plugin);
     testReleaseAndWake(plugin);
     testReset(plugin);
