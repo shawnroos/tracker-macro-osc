@@ -36,7 +36,8 @@ spread), so each candidate needed one counted run per set.
 | Force stepped parameter reads inline, from 7a2f34e | 3–6% | 0.88% | Not run | Inconclusive; discarded |
 | Decode settings per callback, from 7a2f34e | 5–9% | 9.37% | 9.15% | Kept, 851226e |
 | Route contiguous FIFO runs, from 851226e | 1–2.5% | 2.44% | 2.39% | Kept, 9886e0f |
-| Specialize full-level fades, from 9886e0f | Up to 1.4% | 0.57% | Not run | Rejected: higher peaks |
+| Specialize full-level fades, from 9886e0f | Up to 1.4% | 0.570% | Not run | Rejected: higher peaks |
+| Set fixed Plaits patch fields once per callback, from 9886e0f | 0.4–0.9% | 0.571% | Not run | Below 1%; discarded |
 
 Inlining left the envelope builder and LFO accessor out of line. Instead,
 the voice now reads fixed settings once per 128-sample callback. Broken VHS
@@ -58,9 +59,10 @@ them, as in the original ARM image. The result was inside the predicted range.
 - The 24 confirmation presets were excluded from both earlier sets. Each
   preset set contained 2,688 blocks. Tests included M6, pitch bend, live
   replacements, all output modes, rounding boundaries, independent Hit timing,
-  active masks, release, sleep, wake and partial FIFO carry. The final comparison
-  re-scored the measured 7a2f34e and 9886e0f traces directly; it did not multiply
-  rounded incremental gains or run a new emulator pass at wrap-up.
+  active masks, release, sleep, wake and partial FIFO carry. For the final
+  comparison we replayed the original and retained images once each on
+  selection and confirmation. Both reproduced their archived traces exactly.
+  We also replayed the retained image on all 29 regression cases.
 - All 384 patch round trips, labels, metadata, ID 700 and four/eight voice limits
   matched. No real-time allocation or file access; only the 230 known optional
   setup probes. Creation stayed at 92,521 instructions per voice. All 20 negative
@@ -78,11 +80,13 @@ them, as in the original ARM image. The result was inside the predicted range.
 
 ## Stopping point and reproducibility
 
-Four completed trials: two kept, one inconclusive and one rejected for
-higher peaks. None unselected, censored, deferred, errored or timed out
+Five completed trials: two kept, two below the threshold and one rejected
+for higher peaks. None unselected, censored, deferred, errored or timed out
 during measurement. The first window took 1 h 51 min 20 s, including 90 min
-waiting for the shared machine slot. The continuation took 1 h 56 min 52 s,
-including 1 h 52 min 17 s waiting. No paid scoring, workers or judges.
+waiting for the shared machine slot. The first continuation took 1 h 56 min
+52 s, including 1 h 52 min 17 s waiting. The final window took 12 min 39 s,
+including 80 s waiting and the final replay. Estimated incremental cost: $0.
+No paid scoring, workers or judges.
 
 The fourth trial skipped the ramp at unity gain and stopped checking for
 silence at the first audible frame. It matched the audio but saved only
@@ -92,22 +96,22 @@ peak but a higher peak including callbacks (241,077 → 242,409). The
 eight-voice render peak rose from 573,272 to 592,472. No part of that
 change was kept.
 
-The next trial, moving static patch fields out of the inner loop, never
-acquired the slot with enough time left to measure it. It does not count
-as a miss. The run stopped with **one consecutive miss**, not two.
-The retained code and packed bytes are unchanged. The direct comparison
-was verified again against the original stored traces, not a fresh render.
+The fifth trial moved fixed patch settings and base pitch out of the
+12-sample loop. All 33 selection cases passed. Each model used fewer
+instructions, but the index fell only from 88.412 to 87.906. The 0.571%
+saving matched the forecast and missed the 1% threshold. We discarded the
+change without using the independent set to select it. This was the
+**second consecutive miss** against 9886e0f, so the search stopped.
+No remaining shared change has a measured saving above the threshold.
 
 - Baseline: `7a2f34e64324fc5ca9850474a24354e064e261cc`
 - Final code: `9886e0fd5d28a681a40437ab5fa1e105db2dbec2`
 - Packed SHA-256: `ba11c054347c8501a3289475ca263848129a46def580c8d96d438987c705538d`
 - GNU Arm Embedded 10.3-2021.10, CE `24e7d40`, profiler `ff6f171`.
 - Local profiler checkout: `Tracker/.worktrees/optimize/b3k-triad/`.
-  Log: `.context/compound-engineering/ce-optimize/trash-voice/experiment-log.yaml`.
+  Latest log: `.context/compound-engineering/ce-optimize/trash-voice/continuation-2/experiment-log.yaml`.
   Raw traces, decisions, profiles and packed images: `build/perf/trash-voice/`.
-  The follow-up log and evidence are in `continuation-1/` under each directory.
+  The final rebuild and replay are in `continuation-2/` under that directory.
 
-The local build directory contains the verified third trial’s artifacts.
-Both forced builds for that trial matched byte for byte. A separate rebuild
-after fast-forwarding the branch could not get the shared slot. The committed
-source diff matches the measured trial diff exactly.
+A forced rebuild at 1ec2d1e reproduced the retained third trial's
+packed image and ELF byte for byte. The native checks passed again.
