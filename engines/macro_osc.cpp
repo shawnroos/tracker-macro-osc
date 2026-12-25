@@ -328,11 +328,16 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
 
         const float gain = value(Id::kVolume) * kInt16ToFloat;
         const auto outputMode = static_cast<OutputMode>(choice(Id::kOutput));
+        // Parameters are fixed for this callback. The modulators still advance every 12 samples.
+        const RenderSettings settings{
+            envelopeShape(false), envelopeShape(true), lfoShape(0), lfoShape(1),
+            choice(Id::kAmpMode) == static_cast<int>(AmpMode::kGate), choice(Id::kModel), choice(Id::kHitTime),
+        };
         for (size_t i = 0; i < left.size(); ++i)
         {
             if (readPos >= plaits::kBlockSize)
             {
-                renderPlaitsBlock();
+                renderPlaitsBlock(settings);
                 readPos = 0;
             }
             const float mainOut = mainFifo[readPos] * gain;
@@ -486,21 +491,29 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         };
     }
 
-    void renderPlaitsBlock()
+    struct RenderSettings
+    {
+        EnvelopeSource::Shape env1, env2;
+        Lfo::Shape lfo1, lfo2;
+        bool gateMode;
+        int model, hitTime;
+    };
+
+    void renderPlaitsBlock(const RenderSettings& settings)
     {
         const float dt = kPlaitsBlockSeconds;
-        const bool gateMode = choice(Id::kAmpMode) == static_cast<int>(AmpMode::kGate);
-        env1.tick(dt, gate, tempoBpm, envelopeShape(false));
-        env2.tick(dt, gate, tempoBpm, envelopeShape(true));
+        const bool gateMode = settings.gateMode;
+        env1.tick(dt, gate, tempoBpm, settings.env1);
+        env2.tick(dt, gate, tempoBpm, settings.env2);
         const bool releasedPluck = !gate && !gateMode;
         const ModulationFrame cv{params, releasedPluck, {{
             {env1.level, env1.pending},
             {env2.level, env2.pending},
-            {lfo[0].tick(dt, tempoBpm, lfoShape(0)), false},
-            {lfo[1].tick(dt, tempoBpm, lfoShape(1)), false},
+            {lfo[0].tick(dt, tempoBpm, settings.lfo1), false},
+            {lfo[1].tick(dt, tempoBpm, settings.lfo2), false},
         }}};
 
-        plaitsPatch.engine = plaitsEngineForModel(choice(Id::kModel));
+        plaitsPatch.engine = plaitsEngineForModel(settings.model);
         plaitsPatch.note = currentNote + std::round(value(Id::kTune)) + value(Id::kFine) * 0.01f + pitchBendSemitones +
                            cv[ModDest::kPitch].value * kPitchModSemitones;
         plaitsPatch.harmonics = value(Id::kHarmonics);
@@ -510,7 +523,7 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
         plaitsPatch.timbre_modulation_amount = value(Id::kHitTimbre);
         plaitsPatch.morph_modulation_amount = value(Id::kHitMorph);
         plaitsPatch.decay = value(Id::kTail);
-        const int time = choice(Id::kHitTime);
+        const int time = settings.hitTime;
         plaitsPatch.hit_time = time == 0 ? plaitsPatch.decay : hitSetting(time);
         plaitsPatch.lpg_colour = value(Id::kBrightness);
         plaitsMods.harmonics = cv[ModDest::kHarmonics].value;
