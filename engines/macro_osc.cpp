@@ -333,36 +333,47 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
             envelopeShape(false), envelopeShape(true), lfoShape(0), lfoShape(1),
             choice(Id::kAmpMode) == static_cast<int>(AmpMode::kGate), choice(Id::kModel), choice(Id::kHitTime),
         };
-        for (size_t i = 0; i < left.size(); ++i)
+        // Drain one contiguous run at a time, including leftovers from the previous callback.
+        size_t offset = 0;
+        while (offset < left.size())
         {
             if (readPos >= plaits::kBlockSize)
             {
                 renderPlaitsBlock(settings);
                 readPos = 0;
             }
-            const float mainOut = mainFifo[readPos] * gain;
-            const float auxOut = auxFifo[readPos] * gain;
-            ++readPos;
-
-            float l = mainOut;
-            float r = mainOut;
-            switch (outputMode)
+            const size_t count = std::min(left.size() - offset, plaits::kBlockSize - readPos);
+            const float* main = mainFifo.data() + readPos;
+            const float* aux = auxFifo.data() + readPos;
+            if (outputMode == OutputMode::kSplit)
             {
-                case OutputMode::kMain:
-                    break;
-                case OutputMode::kAux:
-                    l = r = auxOut;
-                    break;
-                case OutputMode::kMix:
-                    l = r = 0.5f * (mainOut + auxOut);
-                    break;
-                case OutputMode::kSplit:
-                    r = auxOut;
-                    break;
+                for (size_t i = 0; i < count; ++i)
+                {
+                    left[offset + i] = lastGraphSamples[offset + i] = main[i] * gain;
+                    right[offset + i] = aux[i] * gain;
+                }
             }
-            left[i] = l;
-            right[i] = r;
-            lastGraphSamples[i] = l;
+            else if (outputMode == OutputMode::kMix)
+            {
+                for (size_t i = 0; i < count; ++i)
+                {
+                    // Match the original two rounded multiplies, not a fused multiply-add.
+                    const volatile float mainOut = main[i] * gain;
+                    const volatile float auxOut = aux[i] * gain;
+                    const float mix = 0.5f * (mainOut + auxOut);
+                    left[offset + i] = right[offset + i] = lastGraphSamples[offset + i] = mix;
+                }
+            }
+            else
+            {
+                const float* mono = outputMode == OutputMode::kAux ? aux : main;
+                for (size_t i = 0; i < count; ++i)
+                {
+                    left[offset + i] = right[offset + i] = lastGraphSamples[offset + i] = mono[i] * gain;
+                }
+            }
+            readPos += count;
+            offset += count;
         }
     }
 
