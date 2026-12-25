@@ -46,8 +46,12 @@ class DelayLine {
     Reset();
   }
   
+  template<size_t chunk = max_delay>
   void Reset() {
-    std::fill(&line_[0], &line_[max_delay], T(0));
+    static_assert(chunk > 0 && max_delay % chunk == 0);
+    for (size_t i = 0; i < max_delay; i += chunk) {
+      std::fill_n(line_ + i, chunk, T(0));
+    }
     write_ptr_ = 0;
   }
   

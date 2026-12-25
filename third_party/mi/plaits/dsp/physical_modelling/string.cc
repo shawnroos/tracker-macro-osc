@@ -51,8 +51,9 @@ void String::Init(BufferAllocator* allocator) {
 }
 
 void String::Reset() {
-  string_.Reset();
-  stretch_.Reset();
+  // Clear both lines in full before the first sample, eight words at a time.
+  string_.Reset<8>();
+  stretch_.Reset<8>();
   iir_damping_filter_.Init();
   dc_blocker_.Init(1.0f - 20.0f / kSampleRate);
   dispersion_noise_ = 0.0f;
@@ -94,10 +95,11 @@ void String::ProcessInternal(
   // lowest possible note and we upsample on the fly with a shitty linear
   // interpolator. We don't care because it's a corner case (f0 < 11.7Hz)
   float src_ratio = delay * f0;
+  float src_phase = src_phase_;
   if (src_ratio >= 0.9999f) {
     // When we are above 11.7 Hz, we make sure that the linear interpolator
     // does not get in the way.
-    src_phase_ = 1.0f;
+    src_phase = 1.0f;
     src_ratio = 1.0f;
   }
 
@@ -137,10 +139,12 @@ void String::ProcessInternal(
   
   float ap_gain = -0.618f * non_linearity_amount / (0.15f + fabsf(non_linearity_amount));
   
+  float current = out_sample_[0];
+  float previous = out_sample_[1];
   while (size--) {
-    src_phase_ += src_ratio;
-    if (src_phase_ > 1.0f) {
-      src_phase_ -= 1.0f;
+    src_phase += src_ratio;
+    if (src_phase > 1.0f) {
+      src_phase -= 1.0f;
       
       float delay = delay_modulation.Next();
       float s = 0.0f;
@@ -179,12 +183,15 @@ void String::ProcessInternal(
       s = iir_damping_filter_.Process<FILTER_MODE_LOW_PASS>(s);
       string_.Write(s);
 
-      out_sample_[1] = out_sample_[0];
-      out_sample_[0] = s;
+      previous = current;
+      current = s;
     }
-    *out++ += Crossfade(out_sample_[1], out_sample_[0], src_phase_);
+    *out++ += Crossfade(previous, current, src_phase);
     in++;
   }
+  src_phase_ = src_phase;
+  out_sample_[0] = current;
+  out_sample_[1] = previous;
 }
 
 }  // namespace plaits
