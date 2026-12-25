@@ -116,14 +116,14 @@ class SyntheticBassDrum {
     MAKE_INTEGRAL_FRACTIONAL(phase);
     phase = phase_fractional;
     float triangle = (phase < 0.5f ? phase : 1.0f - phase) * 4.0f - 1.0f;
-    float sine = 2.0f * triangle / (1.0f + fabsf(triangle));
+    float sine = 2.0f * triangle / (1.0f + __builtin_fabsf(triangle));
     float clean_sine = Sine(phase + 0.75f);
     return sine + (1.0f - dirtiness) * (clean_sine - sine);
   }
   
   inline float TransistorVCA(float s, float gain) {
     s = (s - 0.6f) * gain;
-    return 3.0f * s / (2.0f + fabsf(s)) + gain * 0.3f;
+    return 3.0f * s / (2.0f + __builtin_fabsf(s)) + gain * 0.3f;
   }
   
   void Render(
