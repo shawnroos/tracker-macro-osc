@@ -36,6 +36,7 @@ spread), so each candidate needed one counted run per set.
 | Force stepped parameter reads inline, from 7a2f34e | 3–6% | 0.88% | Not run | Inconclusive; discarded |
 | Decode settings per callback, from 7a2f34e | 5–9% | 9.37% | 9.15% | Kept, 851226e |
 | Route contiguous FIFO runs, from 851226e | 1–2.5% | 2.44% | 2.39% | Kept, 9886e0f |
+| Specialize full-level fades, from 9886e0f | Up to 1.4% | 0.57% | Not run | Rejected: higher peaks |
 
 Inlining left the envelope builder and LFO accessor out of line. Instead,
 the voice now reads fixed settings once per 128-sample callback. Broken VHS
@@ -77,18 +78,25 @@ them, as in the original ARM image. The result was inside the predicted range.
 
 ## Stopping point and reproducibility
 
-Three completed trials: two kept and one inconclusive. None unselected,
-censored, deferred, errored or timed out during measurement. The experiment
-loop took 1 h 51 min 20 s, including 90 min waiting for the shared machine
-slot. There was no paid scoring, external worker or judge cost. A fourth
-trial could not acquire the slot in time to qualify within the two-hour
-limit. It did not run and does not count as a miss. The run did **not**
-establish a two-miss plateau.
+Four completed trials: two kept, one inconclusive and one rejected for
+higher peaks. None unselected, censored, deferred, errored or timed out
+during measurement. The first window took 1 h 51 min 20 s, including 90 min
+waiting for the shared machine slot. The continuation took 1 h 56 min 52 s,
+including 1 h 52 min 17 s waiting. No paid scoring, workers or judges.
 
-The remaining full-level fade path has 24 multiplies, 12 fused increments
-and 48 absolute-value/maximum operations per 12-frame block. Its net saving
-is unknown: quiet blocks and release ramps still need correct silence tests.
-Moving static patch fields out of the inner loop is also untested.
+The fourth trial skipped the ramp at unity gain and stopped checking for
+silence at the first audible frame. It matched the audio but saved only
+0.57% against the verified best. Of 33 selection cases, 26 had a higher
+render peak. A further case, the stepped-control test, had a lower render
+peak but a higher peak including callbacks (241,077 → 242,409). The
+eight-voice render peak rose from 573,272 to 592,472. No part of that
+change was kept.
+
+The next trial, moving static patch fields out of the inner loop, never
+acquired the slot with enough time left to measure it. It does not count
+as a miss. The run stopped with **one consecutive miss**, not two.
+The retained code and packed bytes are unchanged. The direct comparison
+was verified again against the original stored traces, not a fresh render.
 
 - Baseline: `7a2f34e64324fc5ca9850474a24354e064e261cc`
 - Final code: `9886e0fd5d28a681a40437ab5fa1e105db2dbec2`
@@ -97,6 +105,7 @@ Moving static patch fields out of the inner loop is also untested.
 - Local profiler checkout: `Tracker/.worktrees/optimize/b3k-triad/`.
   Log: `.context/compound-engineering/ce-optimize/trash-voice/experiment-log.yaml`.
   Raw traces, decisions, profiles and packed images: `build/perf/trash-voice/`.
+  The follow-up log and evidence are in `continuation-1/` under each directory.
 
 The local build directory contains the verified third trial’s artifacts.
 Both forced builds for that trial matched byte for byte. A separate rebuild
