@@ -66,9 +66,9 @@ void AdditiveEngine::UpdateAmplitudes(
   float sum = 0.001f;
 
   for (size_t i = 0; i < num_harmonics; ++i) {
-    float order = fabsf(static_cast<float>(i) - center) * slope;
+    float order = __builtin_fabsf(static_cast<float>(i) - center) * slope;
     float gain = 1.0f - order;
-    gain += fabsf(gain);
+    gain += __builtin_fabsf(gain);
     gain *= gain;
 
     float b = 0.25f + order * bumps;
