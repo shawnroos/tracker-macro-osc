@@ -47,7 +47,8 @@ class Diffuser {
   }
   
   void Reset() {
-    engine_.Clear();
+    // Clear the entire delay in 32-byte groups on the first audio block.
+    engine_.Clear<16>();
   }
   
   void Process(float amount, float rt, float* in_out, size_t size) {

@@ -5,9 +5,11 @@
 // fail by breaking the engine; README.md lists the mutations that were tried.
 
 #include "harness.h"
+#include "plaits/dsp/engine/particle_engine.h"
 #include "plaits/dsp/speech/lpc_speech_synth_words.h"
 #include "stmlib/utils/random.h"
 
+#include <bit>
 #include <chrono>
 #include <sys/stat.h>
 
@@ -314,6 +316,42 @@ void testPingSleepFollowsTheLpg(const Plugin& plugin)
     CHECK(va > 0.0f, "VA ping never slept within 8 s");
     CHECK(particle >= 0.9f * va, "sparse Particle slept at %.2fs, before the LPG closed (VA %.2fs)", particle, va);
     CHECK(speech > 0.3f, "Speech slept after only %.2fs (or never slept: -1)", speech);
+}
+
+void testParticle()
+{
+    std::printf("[particle] split impulse, ringing tail and full diffuser reset\n");
+    // One strike, then a block with no excitation. Float bits from the packed
+    // d7583173 inner loop, before the six particles are mixed and diffused.
+    constexpr uint32_t expected[] = {
+        0x3e473d02u, 0x3ec2d027u, 0x3eb656f9u, 0x3ea2f37du, 0x3e896ec5u, 0x3e5599a8u,
+        0x3e108495u, 0x3d8ca11au, 0xbbc4446bu, 0xbda3c344u, 0xbe1a0788u, 0xbe5bd548u,
+        0xbe8a6770u, 0xbea1696bu, 0xbeb21747u, 0xbebbd728u, 0xbebe5426u, 0xbeb98122u,
+        0xbead98d8u, 0xbe9b1b2eu, 0xbe82c7e2u, 0xbe4b2d9au, 0xbe095c0fu, 0xbd855978u,
+    };
+    const uint32_t seed = stmlib::Random::state();
+    stmlib::Random::Seed(33);
+    plaits::Particle particle;
+    particle.Init();
+    float main[24]{}, aux[24]{};
+    for (int i : {0, 12})
+        particle.Render(i == 0, 1.0f / 256, 256, 1.0f / 32, 0, 32, main + i, aux + i, 12);
+
+    CHECK(stmlib::Random::state() == 3269977430u, "Particle changed the shared random sequence");
+    stmlib::Random::Seed(seed);
+    for (size_t i = 0; i < std::size(expected); ++i)
+    {
+        CHECK(aux[i] == (i == 0 ? 1.0f : 0.0f), "unexpected excitation at sample %zu", i);
+        CHECK(std::bit_cast<uint32_t>(main[i]) == expected[i], "Particle filter drift at sample %zu", i);
+    }
+
+    uint16_t ring[8192 + 2];
+    std::fill(std::begin(ring), std::end(ring), 0x5a5a);
+    plaits::Diffuser diffuser;
+    diffuser.Init(ring + 1);
+    diffuser.Reset();
+    CHECK(ring[0] == 0x5a5a && ring[8193] == 0x5a5a, "diffuser reset overran its buffer");
+    CHECK(std::all_of(ring + 1, ring + 8193, [](uint16_t v) { return v == 0; }), "diffuser retained old samples");
 }
 
 void testSpeechBanks()
@@ -781,6 +819,7 @@ int main()
     testTuning(plugin);
     testPingAndRetrigger(plugin);
     testPingSleepFollowsTheLpg(plugin);
+    testParticle();
     testSpeechBanks();
     testSlowSpeechWord(plugin);
     testReleaseAndWake(plugin);

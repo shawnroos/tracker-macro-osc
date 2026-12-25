@@ -108,8 +108,12 @@ class FxEngine {
     buffer_ = buffer;
   }
   
+  template<size_t chunk = size>
   void Clear() {
-    std::fill(&buffer_[0], &buffer_[size], 0);
+    static_assert(chunk > 0 && size % chunk == 0);
+    for (size_t i = 0; i < size; i += chunk) {
+      std::fill_n(buffer_ + i, chunk, T{});
+    }
     write_ptr_ = 0;
   }
 
