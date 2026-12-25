@@ -100,6 +100,16 @@ void SixOpEngine::LoadUserData(const uint8_t* user_data) {
   }
 }
 
+// The accumulator and temporary buffer are separate allocator regions.
+// A fixed copy avoids newlib's bytewise memmove on every Tracker block.
+static inline void CopyCarry(const float* src, float* dst, size_t count) {
+  if (count == kBlockSize) {
+    __builtin_memcpy(dst, src, kBlockSize * sizeof(float));
+  } else {
+    copy(src, src + count, dst);
+  }
+}
+
 void SixOpEngine::Render(
     const EngineParameters& parameters,
     float* out,
@@ -157,10 +167,8 @@ void SixOpEngine::Render(
   // }
 
   // Staggered rendering.
-  copy(
-      &acc_buffer_[0],
-      &acc_buffer_[(kNumSixOpVoices - 1) * size],
-      &temp_buffer_[0]);
+  const size_t carry_size = (kNumSixOpVoices - 1) * size;
+  CopyCarry(acc_buffer_, temp_buffer_, carry_size);
   fill(
       &temp_buffer_[(kNumSixOpVoices - 1) * size],
       &temp_buffer_[kNumSixOpVoices * size],
@@ -171,10 +179,7 @@ void SixOpEngine::Render(
   for (size_t i = 0; i < size; ++i) {
     aux[i] = out[i] = SoftClip(temp_buffer_[i] * 0.25f);
   }
-  copy(
-      &temp_buffer_[size],
-      &temp_buffer_[kNumSixOpVoices * size],
-      &acc_buffer_[0]);
+  CopyCarry(temp_buffer_ + size, acc_buffer_, carry_size);
 }
 
 }  // namespace plaits
