@@ -41,6 +41,7 @@
 #include "plaits/dsp/oscillator/oscillator.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace plaits {
 
@@ -222,17 +223,20 @@ class VariableShapeOscillator {
       previous_pw_ = pw;
       
       if (output_phase) {
-        float phasor = master_phase_;
+        const float phasor = master_phase_;
+        const float modulation = phase_modulation.Next();
         if (enable_sync) {
-          // A trick to prevent discontinuities when the phase wraps around.
-          const float w = 4.0f * (1.0f - master_phase_) * master_phase_;
-          this_sample *= w * (2.0f - w);
-          
-          // Apply some asymmetry on the main phasor too.
+          // Keep the packed oscillator's rounding: modulate first, then
+          // add the asymmetric warp computed from the original phasor.
+          const float w = (4.0f * phasor) * (1.0f - phasor);
+          const float depth = (w * modulation) * (2.0f - w);
+          const float modulated = std::fma(depth, this_sample, phasor);
           const float p2 = phasor * phasor;
-          phasor += (p2 * p2 - phasor) * fabsf(pw - 0.5f) * 2.0f;
+          const float warp = std::fma(p2, p2, -phasor);
+          *out++ = std::fma(warp + warp, __builtin_fabsf(pw - 0.5f), modulated);
+        } else {
+          *out++ = phasor + modulation * this_sample;
         }
-        *out++ = phasor + phase_modulation.Next() * this_sample;
       } else {
         *out++ = (2.0f * this_sample - 1.0f);
       }
