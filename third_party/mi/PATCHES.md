@@ -10,6 +10,10 @@ commits named in `NOTICE.md`.
 | `plaits/dsp/oscillator/string_synth_oscillator.h` | Read the registration directly unless a high note needs an octave shift. | Avoid a seven-float copy in String Machine and Chords. |
 | `plaits/dsp/speech/lpc_speech_synth_controller.cc` | Initialize the excitation and speech carry pair directly. | Avoid a byte-copy call per LPC output sample. |
 | `plaits/dsp/engine/additive_engine.cc` | Use the single-precision absolute-value intrinsic in the amplitude loop. | Emit ARM absolute-value instructions instead of two calls per harmonic. |
+| `plaits/dsp/physical_modelling/string.cc`, `physical_modelling/delay_line.h` | Keep interpolation history local and clear both string delays in eight-word groups. | Reduce per-sample transfers and first-block loop overhead without delaying reset. |
+| `plaits/dsp/oscillator/variable_shape_oscillator.h` | In the synced phase output, use the absolute-value intrinsic and explicit fused operations. | Keep the original ARM rounding: apply modulation before adding the phase warp. |
+| `plaits/dsp/drums/synthetic_bass_drum.h` | Use the absolute-value intrinsic in the triangle and transistor VCA. | Avoid helper calls in the synthetic kick. The analog diode must keep its original rounding. |
+| `plaits/dsp/oscillator/wavetable_oscillator.h` | Copy each oscillator's two-float differentiator state into the render loop and store it back once. | Avoid repeated loads and stores in Chords without sharing history. |
 | `plaits/dsp/engine/fm_engine.cc` | Clear both downsampler FIR states in Init. | The first sample of a new 2-Op FM voice could inherit the previous voice's filter history. |
 | `plaits/dsp/dsp.h` | `kSampleRate` comes from `PLAITS_SAMPLE_RATE`. `kCorrectedSampleRate` equals it when `PLAITS_SAMPLE_RATE_IS_EXACT` is defined. | The module's 47,872.34 Hz correction is for its I2S clock divider. The Tracker's rate is exact. |
 | `plaits/user_data.h` | Replaced with a stub whose `ptr()` returns `NULL`. The upstream MIT header is kept. | The upstream version writes to STM32 flash. The 6-Op FM models fall back to the built-in DX7 banks. |

@@ -1,5 +1,8 @@
 # TRASH: per-model render work
 
+This report covers the first pass. See [the second pass](trash-models-round-2.md)
+for the next four changes and the combined results.
+
 The four retained changes reduced work on **20 of 72 presets**. The other 52
 were unchanged. Of 10,648 measured blocks, 2,261 used fewer instructions,
 8,387 used the same number, and none used more. These are emulated ARM
