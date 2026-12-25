@@ -40,9 +40,6 @@ namespace plaits {
 
 class Differentiator {
  public:
-  Differentiator() { }
-  ~Differentiator() { }
-
   void Init() {
     previous_ = 0.0f;
     lp_ = 0.0f;
@@ -56,8 +53,6 @@ class Differentiator {
  private:
   float lp_;
   float previous_;
-
-  DISALLOW_COPY_AND_ASSIGN(Differentiator);
 };
 
 template<typename T>
@@ -139,6 +134,7 @@ class WavetableOscillator {
     
     float lp = lp_;
     float phase = phase_;
+    Differentiator differentiator = differentiator_;
     while (size--) {
       const float f0 = frequency_modulation.Next();
       const float cutoff = std::min(float(wavetable_size) * f0, 1.0f);
@@ -160,7 +156,7 @@ class WavetableOscillator {
       const float x1 = InterpolateWave(
           wavetable[waveform_integral + 1], p_integral, p_fractional);
       
-      const float s = differentiator_.Process(
+      const float s = differentiator.Process(
           cutoff,
           (x0 + (x1 - x0) * waveform_fractional) * scale);
       ONE_POLE(lp, s, cutoff);
@@ -168,6 +164,7 @@ class WavetableOscillator {
     }
     lp_ = lp;
     phase_ = phase;
+    differentiator_ = differentiator;
   }
 
  private:
