@@ -6,6 +6,10 @@ commits named in `NOTICE.md`.
 
 | File | Change | Why |
 |---|---|---|
+| `plaits/dsp/engine2/six_op_engine.cc` | Copy the FM carry buffer with a fixed-size transfer for 12 frames. Keep the general fallback. | The packed build otherwise uses a byte loop twice per render. |
+| `plaits/dsp/oscillator/string_synth_oscillator.h` | Read the registration directly unless a high note needs an octave shift. | Avoid a seven-float copy in String Machine and Chords. |
+| `plaits/dsp/speech/lpc_speech_synth_controller.cc` | Initialize the excitation and speech carry pair directly. | Avoid a byte-copy call per LPC output sample. |
+| `plaits/dsp/engine/additive_engine.cc` | Use the single-precision absolute-value intrinsic in the amplitude loop. | Emit ARM absolute-value instructions instead of two calls per harmonic. |
 | `plaits/dsp/engine/fm_engine.cc` | Clear both downsampler FIR states in Init. | The first sample of a new 2-Op FM voice could inherit the previous voice's filter history. |
 | `plaits/dsp/dsp.h` | `kSampleRate` comes from `PLAITS_SAMPLE_RATE`. `kCorrectedSampleRate` equals it when `PLAITS_SAMPLE_RATE_IS_EXACT` is defined. | The module's 47,872.34 Hz correction is for its I2S clock divider. The Tracker's rate is exact. |
 | `plaits/user_data.h` | Replaced with a stub whose `ptr()` returns `NULL`. The upstream MIT header is kept. | The upstream version writes to STM32 flash. The 6-Op FM models fall back to the built-in DX7 banks. |
