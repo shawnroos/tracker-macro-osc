@@ -164,8 +164,7 @@ void LPCSpeechSynthController::Render(
   ParameterInterpolator gain_modulation(&gain_, gain, size);
   
   while (size--) {
-    float this_sample[2];
-    copy(&next_sample_[0], &next_sample_[2], &this_sample[0]);
+    float this_sample[2] = {next_sample_[0], next_sample_[1]};
     fill(&next_sample_[0], &next_sample_[2], 0.0f);
     
     clock_phase_ += rate;
