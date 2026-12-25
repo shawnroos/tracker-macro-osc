@@ -84,12 +84,17 @@ class StringSynthOscillator {
       return;
     }
     
-    float registration[7];
-    std::fill(&registration[0], &registration[shift], 0.0f);
-    std::copy(
-        &unshifted_registration[0],
-        &unshifted_registration[7 - shift],
-        &registration[shift]);
+    // Only high notes need a shifted copy of the registration.
+    float shifted[7];
+    const float* registration = unshifted_registration;
+    if (shift) {
+      std::fill(shifted, shifted + shift, 0.0f);
+      std::copy(
+          unshifted_registration,
+          unshifted_registration + (7 - shift),
+          shifted + shift);
+      registration = shifted;
+    }
     
     stmlib::ParameterInterpolator fm(&frequency_, frequency, size);
     stmlib::ParameterInterpolator saw_8_gain_modulation(
