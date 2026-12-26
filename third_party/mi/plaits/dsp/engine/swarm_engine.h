@@ -171,14 +171,19 @@ class AdditiveSawOscillator {
       next_sample += phase;
       *out++ += (2.0f * this_sample - 1.0f) * gain.Next();
     };
-    for (; size >= 4; size -= 4) {
-      render_sample();
-      render_sample();
-      render_sample();
-      render_sample();
-    }
-    for (; size != 0; --size) {
-      render_sample();
+    if (size == kBlockSize && kBlockSize == 12) {
+      // Keep all twelve wrap tests in order, without a loop or tail test.
+      const auto render_four = [&]() {
+        render_sample();
+        render_sample();
+        render_sample();
+        render_sample();
+      };
+      render_four();
+      render_four();
+      render_four();
+    } else {
+      for (; size != 0; --size) render_sample();
     }
     phase_ = phase;
     next_sample_ = next_sample;
