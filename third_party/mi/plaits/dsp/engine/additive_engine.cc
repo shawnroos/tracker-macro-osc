@@ -120,9 +120,15 @@ inline float Bump(float x, float centroid, float slope) {
   return bump + fabsf(bump);
 }
 
-const int organ_harmonics[8] = {
+constexpr int organ_harmonics[8] = {
   0, 1, 2, 3, 5, 7, 9, 11
 };
+
+constexpr unsigned OrganMask() {
+  unsigned mask = 0;
+  for (int i : organ_harmonics) mask |= 1u << i;
+  return mask;
+}
 
 void AdditiveEngine::Render(
     const EngineParameters& parameters,
@@ -159,7 +165,8 @@ void AdditiveEngine::Render(
       organ_harmonics,
       8);
 
-  harmonic_oscillator_[2].Render<1>(
+  // Only these eight gains are ever driven in the organ bank.
+  harmonic_oscillator_[2].Render<1, OrganMask()>(
       f0, &amplitudes_[24], aux, aux, size, &harmonic_oscillator_[0]);
 }
 

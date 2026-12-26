@@ -52,7 +52,7 @@ class HarmonicOscillator {
     }
   }
   
-  template<int first_harmonic_index>
+  template<int first_harmonic_index, unsigned active = ~0u>
   void Render(
       float frequency,
       const float* amplitudes,
@@ -109,7 +109,12 @@ class HarmonicOscillator {
       
       float sum = 0.0f;
       for (int i = 0; i < num_harmonics; ++i) {
-        sum += am[i].Next() * current;
+        // Inactive slots start at zero and have a permanent zero target.
+        // Still compute every harmonic: the next one needs its predecessor.
+        static_assert(active == ~0u || num_harmonics <= 32, "Mask too small");
+        if (active == ~0u || (active & (1u << i))) {
+          sum += am[i].Next() * current;
+        }
         float temp = current;
         current = two_x * current - previous;
         previous = temp;
