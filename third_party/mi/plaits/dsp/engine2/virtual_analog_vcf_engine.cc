@@ -29,6 +29,7 @@
 #include "plaits/dsp/engine2/virtual_analog_vcf_engine.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "stmlib/dsp/parameter_interpolator.h"
 
@@ -39,12 +40,30 @@ namespace plaits {
 using namespace std;
 using namespace stmlib;
 
+// Match the packed SVF's rounding, including the two separate feedback terms.
+inline float VirtualAnalogVCFEngine::FilterStage::Feedback() const {
+  return std::fma(r, state_1, std::fma(g, state_1, state_2));
+}
+
+inline float VirtualAnalogVCFEngine::FilterStage::Integrate(
+    float error, float scale) {
+  const float bp = std::fma(scale, error, state_1);
+  state_1 = std::fma(scale, error, bp);
+  const float lp = std::fma(g, bp, state_2);
+  state_2 = std::fma(g, bp, lp);
+  return lp;
+}
+
 void VirtualAnalogVCFEngine::Init(BufferAllocator* allocator) {
   oscillator_.Init();
   sub_oscillator_.Init();
   
-  svf_[0].Init();
-  svf_[1].Init();
+  stmlib::Svf tuning;
+  tuning.Init();
+  for (auto& stage : svf_) {
+    stage.SetCoefficients(tuning);
+    stage.state_1 = stage.state_2 = 0.0f;
+  }
   
   previous_sub_gain_ = 0.0f;
   previous_cutoff_ = 0.0f;
@@ -103,29 +122,35 @@ void VirtualAnalogVCFEngine::Render(
       &previous_q_, q, size);
   ParameterInterpolator gain_modulation(&previous_gain_, gain, size);
   
+  FilterStage first = svf_[0];
+  FilterStage second = svf_[1];
   for (size_t i = 0; i < size; ++i) {
     const float cutoff = min(cutoff_modulation.Next(), 0.25f);
     const float q = q_modulation.Next();
     const float stage2_gain = stage2_gain_modulation.Next();
 
-    svf_[0].set_f_q<FREQUENCY_FAST>(cutoff, 0.5f + q);
-    svf_[1].set_f_q<FREQUENCY_FAST>(cutoff, 0.5f + 0.025f * q);
+    stmlib::Svf tuning;
+    tuning.set_f_q<FREQUENCY_FAST>(cutoff, 0.5f + q);
+    first.SetCoefficients(tuning);
+    tuning.set_f_q<FREQUENCY_FAST>(cutoff, 0.5f + 0.025f * q);
+    second.SetCoefficients(tuning);
     
     const float gain = gain_modulation.Next();
     const float input = SoftClip(
         (out[i] + aux[i] * sub_gain_modulation.Next()) * gain);
     
-    float lp, hp;
-    svf_[0].Process<FILTER_MODE_LOW_PASS, FILTER_MODE_HIGH_PASS>(
-        input, &lp, &hp);
-
-    lp = SoftClip(lp * gain);
-    lp += stage2_gain * \
-        (SoftClip(svf_[1].Process<FILTER_MODE_LOW_PASS>(lp)) - lp);
+    // The first stage exposes hp. The low-pass-only stage folds h into g.
+    const float hp = (input - first.Feedback()) * first.h;
+    float lp = SoftClip(first.Integrate(hp, first.g) * gain);
+    const float lp2 = second.Integrate(
+        lp - second.Feedback(), second.g * second.h);
+    lp += stage2_gain * (SoftClip(lp2) - lp);
     
     out[i] = lp;
     aux[i] = SoftClip(hp * gain);
   }
+  svf_[0] = first;
+  svf_[1] = second;
 }
 
 }  // namespace plaits

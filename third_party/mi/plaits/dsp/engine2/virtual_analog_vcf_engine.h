@@ -52,7 +52,21 @@ class VirtualAnalogVCFEngine : public Engine {
       bool* already_enveloped);
   
  private:
-  stmlib::Svf svf_[2];
+  // Keep the five values of each SVF together, with per-render value semantics.
+  struct FilterStage {
+    float g, r, h;
+    float state_1, state_2;
+
+    void SetCoefficients(const stmlib::Svf& tuning) {
+      g = tuning.g();
+      r = tuning.r();
+      h = tuning.h();
+    }
+    float Feedback() const;
+    float Integrate(float error, float scale);
+  };
+  static_assert(sizeof(FilterStage) == sizeof(stmlib::Svf), "SVF size");
+  FilterStage svf_[2];
   VariableShapeOscillator oscillator_;
   VariableShapeOscillator sub_oscillator_;
   
