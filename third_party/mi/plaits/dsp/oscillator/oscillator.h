@@ -99,7 +99,10 @@ class Oscillator {
       } else {
         CONSTRAIN(frequency, -kMaxFrequency, kMaxFrequency);
       }
-      CONSTRAIN(pw, fabsf(frequency) * 2.0f, 1.0f - 2.0f * fabsf(frequency))
+      // The triangle uses a constant 0.5 below, not the PWM interpolator.
+      if (shape != OSCILLATOR_SHAPE_TRIANGLE) {
+        CONSTRAIN(pw, fabsf(frequency) * 2.0f, 1.0f - 2.0f * fabsf(frequency))
+      }
     }
     
     stmlib::ParameterInterpolator fm(&frequency_, frequency, size);
