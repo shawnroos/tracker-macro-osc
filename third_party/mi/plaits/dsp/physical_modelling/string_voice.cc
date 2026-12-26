@@ -100,8 +100,21 @@ void StringVoice::Render(
   }
   
   excitation_filter_.Process<FILTER_MODE_LOW_PASS>(temp, temp, size);
-  for (size_t i = 0; i < size; ++i) {
-    aux[i] += temp[i];
+  // Accumulate the filtered excitation in the original string order.
+  if (size == kBlockSize && kBlockSize == 12) {
+    const auto add_four = [&](size_t i) {
+      aux[i] += temp[i];
+      aux[i + 1] += temp[i + 1];
+      aux[i + 2] += temp[i + 2];
+      aux[i + 3] += temp[i + 3];
+    };
+    add_four(0);
+    add_four(4);
+    add_four(8);
+  } else {
+    for (size_t i = 0; i < size; ++i) {
+      aux[i] += temp[i];
+    }
   }
   
   float non_linearity = structure < 0.24f
