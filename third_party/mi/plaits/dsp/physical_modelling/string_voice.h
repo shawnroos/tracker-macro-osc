@@ -70,7 +70,19 @@ class StringVoice {
       size_t size);
   
  private:
-  stmlib::Svf excitation_filter_;
+  struct ExcitationFilter {
+    float g, r, h;
+    float state_1, state_2;
+
+    void SetCoefficients(const stmlib::Svf& tuning) {
+      g = tuning.g();
+      r = tuning.r();
+      h = tuning.h();
+    }
+    void Process(float* samples, size_t size);
+  };
+  static_assert(sizeof(ExcitationFilter) == sizeof(stmlib::Svf), "SVF layout");
+  ExcitationFilter excitation_filter_;
   String string_;
   size_t remaining_noise_samples_;
   

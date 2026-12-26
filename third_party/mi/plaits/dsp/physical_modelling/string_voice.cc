@@ -29,6 +29,7 @@
 #include "plaits/dsp/physical_modelling/string_voice.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "stmlib/dsp/units.h"
 #include "stmlib/utils/random.h"
@@ -40,8 +41,32 @@ namespace plaits {
 using namespace std;
 using namespace stmlib;
 
+inline void StringVoice::ExcitationFilter::Process(float* samples, size_t size) {
+  const float scale = g * h;
+  const float feedback_g = g;
+  const float feedback_r = r;
+  float s1 = state_1;
+  float s2 = state_2;
+  for (; size != 0; --size) {
+    // The packed excitation SVF subtracts the two feedback terms
+    // separately, unlike the damping filter in the delay loop.
+    const float residual = std::fma(-feedback_r, s1, *samples - s2);
+    const float error = std::fma(-feedback_g, s1, residual);
+    const float bp = std::fma(scale, error, s1);
+    s1 = std::fma(scale, error, bp);
+    const float lp = std::fma(feedback_g, bp, s2);
+    s2 = std::fma(feedback_g, bp, lp);
+    *samples++ = lp;
+  }
+  state_1 = s1;
+  state_2 = s2;
+}
+
 void StringVoice::Init(BufferAllocator* allocator) {
-  excitation_filter_.Init();
+  Svf tuning;
+  tuning.Init();
+  excitation_filter_.SetCoefficients(tuning);
+  excitation_filter_.state_1 = excitation_filter_.state_2 = 0.0f;
   string_.Init(allocator);
   remaining_noise_samples_ = 0;
 }
@@ -76,7 +101,9 @@ void StringVoice::Render(
         0.499f);
     const float q = sustain ? 1.0f : 0.5f;
     remaining_noise_samples_ = static_cast<size_t>(1.0f / f0);
-    excitation_filter_.set_f_q<FREQUENCY_DIRTY>(cutoff, q);
+    Svf tuning;
+    tuning.set_f_q<FREQUENCY_DIRTY>(cutoff, q);
+    excitation_filter_.SetCoefficients(tuning);
   }
 
   if (sustain) {
@@ -99,7 +126,7 @@ void StringVoice::Render(
     ClearStringBlock(temp, size);
   }
   
-  excitation_filter_.Process<FILTER_MODE_LOW_PASS>(temp, temp, size);
+  excitation_filter_.Process(temp, size);
   // Accumulate the filtered excitation in the original string order.
   if (size == kBlockSize && kBlockSize == 12) {
     const auto add_four = [&](size_t i) {
