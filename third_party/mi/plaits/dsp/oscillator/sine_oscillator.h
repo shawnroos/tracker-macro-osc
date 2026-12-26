@@ -36,6 +36,7 @@
 #include "stmlib/dsp/parameter_interpolator.h"
 #include "stmlib/dsp/rsqrt.h"
 
+#include "plaits/dsp/dsp.h"
 #include "plaits/resources.h"
 
 namespace plaits {
@@ -235,15 +236,19 @@ class FastSineOscillator {
       }
     };
 
-    // Swarm adds eight sine voices. Keep the recurrence in sample order.
-    if (mode == ADDITIVE) {
-      while (size >= 4) {
+    // Swarm mixes eight sine voices, each in one 12-frame Tracker block.
+    // Keep every recurrence and gain update in sample order.
+    if (mode == ADDITIVE && size == kBlockSize && kBlockSize == 12) {
+      const auto render_four = [&]() {
         render_sample();
         render_sample();
         render_sample();
         render_sample();
-        size -= 4;
-      }
+      };
+      render_four();
+      render_four();
+      render_four();
+      size = 0;
     }
     while (size--) {
       render_sample();
