@@ -148,7 +148,7 @@ class SwingVCA {
  public:
   float operator()(float s, float gain) {
    s *= s > 0.0f ? 4.0f : 0.1f;
-   s = s / (1.0f + fabsf(s));
+   s = s / (1.0f + __builtin_fabsf(s));
    return (s + 0.1f) * gain;
   }
 };

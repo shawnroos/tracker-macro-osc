@@ -100,7 +100,11 @@ class Oscillator {
         CONSTRAIN(frequency, -kMaxFrequency, kMaxFrequency);
       }
       // The triangle uses a constant 0.5 below, not the PWM interpolator.
-      if (shape != OSCILLATOR_SHAPE_TRIANGLE) {
+      // The hi-hat pair is already clamped to positive frequencies.
+      if (!through_zero_fm && (shape == OSCILLATOR_SHAPE_SQUARE ||
+                               shape == OSCILLATOR_SHAPE_SAW)) {
+        CONSTRAIN(pw, frequency * 2.0f, 1.0f - 2.0f * frequency)
+      } else if (shape != OSCILLATOR_SHAPE_TRIANGLE) {
         CONSTRAIN(pw, fabsf(frequency) * 2.0f, 1.0f - 2.0f * fabsf(frequency))
       }
     }
