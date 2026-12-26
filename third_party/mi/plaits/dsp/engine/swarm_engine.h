@@ -152,7 +152,7 @@ class AdditiveSawOscillator {
     float next_sample = next_sample_;
     float phase = phase_;
 
-    const auto render_sample = [&]() {
+    const auto render_sample = [&](bool check_wrap) {
       float this_sample = next_sample;
       next_sample = 0.0f;
 
@@ -160,8 +160,7 @@ class AdditiveSawOscillator {
 
       phase += frequency;
   
-      // Most samples stay in the current cycle.
-      if (__builtin_expect(phase >= 1.0f, 0)) {
+      if (check_wrap && __builtin_expect(phase >= 1.0f, 0)) {
         phase -= 1.0f;
         float t = phase / frequency;
         this_sample -= stmlib::ThisBlepSample(t);
@@ -172,18 +171,26 @@ class AdditiveSawOscillator {
       *out++ += (2.0f * this_sample - 1.0f) * gain.Next();
     };
     if (size == kBlockSize && kBlockSize == 12) {
-      // Keep all twelve wrap tests in order, without a loop or tail test.
-      const auto render_four = [&]() {
-        render_sample();
-        render_sample();
-        render_sample();
-        render_sample();
+      const auto render_four = [&](bool check_wrap) {
+        render_sample(check_wrap);
+        render_sample(check_wrap);
+        render_sample(check_wrap);
+        render_sample(check_wrap);
       };
-      render_four();
-      render_four();
-      render_four();
+      // The larger ramp endpoint bounds each step. Leave 0.001 cycles
+      // for float rounding across the twelve frequency and phase adds.
+      const float fastest = __builtin_fmaxf(frequency_, frequency);
+      if (phase + 12.0f * fastest < 0.999f) {
+        render_four(false);
+        render_four(false);
+        render_four(false);
+      } else {
+        render_four(true);
+        render_four(true);
+        render_four(true);
+      }
     } else {
-      for (; size != 0; --size) render_sample();
+      for (; size != 0; --size) render_sample(true);
     }
     phase_ = phase;
     next_sample_ = next_sample;
