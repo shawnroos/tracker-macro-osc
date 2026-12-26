@@ -162,7 +162,8 @@ class ZOscillator {
 
  private:
   inline float Z(float c, float d, float f, float shape, float mode) {
-    float ramp_down = 0.5f * (1.0f + Sine(0.5f * d + 0.25f));
+    // The ramp input spans [0.25, 0.75], including both reset endpoints.
+    float ramp_down = 0.5f * (1.0f + SineNoWrap(0.5f * d + 0.25f));
     
     float offset;
     float phase_shift;

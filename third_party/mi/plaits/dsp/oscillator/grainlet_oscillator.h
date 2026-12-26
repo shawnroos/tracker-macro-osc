@@ -30,6 +30,8 @@
 #ifndef PLAITS_DSP_OSCILLATOR_GRAINLET_OSCILLATOR_H_
 #define PLAITS_DSP_OSCILLATOR_GRAINLET_OSCILLATOR_H_
 
+#include <cmath>
+
 #include "stmlib/dsp/dsp.h"
 #include "stmlib/dsp/parameter_interpolator.h"
 #include "stmlib/dsp/polyblep.h"
@@ -106,9 +108,13 @@ class GrainletOscillator {
       if (reset) {
         carrier_phase -= 1.0f;
         reset_time = carrier_phase / f0;
+        // The extrapolated phase can cross a period. The regular phase
+        // below has already wrapped, and the post-reset phase is zero.
+        float before_phase = formant_phase + (1.0f - reset_time) * f1;
+        before_phase -= static_cast<int32_t>(before_phase);
         float before = Grainlet(
             1.0f,
-            formant_phase + (1.0f - reset_time) * f1,
+            before_phase,
             carrier_shape_modulation.subsample(1.0f - reset_time),
             carrier_bleed_modulation.subsample(1.0f - reset_time));
 
@@ -176,8 +182,13 @@ class GrainletOscillator {
       float shape,
       float bleed) {
     float carrier = Carrier(carrier_phase, shape);
-    float formant = Sine(formant_phase);
-    return carrier * (formant + bleed) / (1.0f + bleed);
+    // Match the packed interpolator: add bleed before the fused step.
+    const float index = formant_phase * kSineLUTSize;
+    MAKE_INTEGRAL_FRACTIONAL(index);
+    const float a = lut_sine[index_integral];
+    const float b = lut_sine[index_integral + 1];
+    const float formant = std::fma(b - a, index_fractional, a + bleed);
+    return carrier * formant / (1.0f + bleed);
   }
 
   // Oscillator state.
