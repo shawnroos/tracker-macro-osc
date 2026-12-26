@@ -14,7 +14,9 @@ covers Wavetable, Inharm String, VA + Filter and Chiptune.
 Swarm, Snare Drum and String Machine. [The twelfth pass](trash-models-round-12.md)
 covers Speech, Hi-Hat and Wavetable. [The thirteenth pass](trash-models-round-13.md)
 covers Hi-Hat, Waveshaper and Formant. [The fourteenth pass](trash-models-round-14.md)
-covers Snare Drum, Waveshaper, Inharm String, Swarm, Chiptune and the cumulative results.
+covers Snare Drum, Waveshaper, Inharm String, Swarm and Chiptune.
+[The fifteenth pass](trash-models-round-15.md) covers String Machine,
+Hi-Hat, Inharm String, Additive and the cumulative results.
 
 The four retained changes reduced work on **20 of 72 presets**. The other 52
 were unchanged. Of 10,648 measured blocks, 2,261 used fewer instructions,
