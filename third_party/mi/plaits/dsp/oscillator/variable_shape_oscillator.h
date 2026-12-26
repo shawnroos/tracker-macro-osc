@@ -89,7 +89,7 @@ class VariableShapeOscillator {
         out, size);
   }
   
-  template<bool enable_sync, bool output_phase>
+  template<bool enable_sync, bool output_phase, bool fixed_half_width = false>
   void Render(
       float master_frequency,
       float frequency,
@@ -132,7 +132,7 @@ class VariableShapeOscillator {
     
       const float master_frequency = master_fm.Next();
       const float slave_frequency = fm.Next();
-      const float pw = pwm.Next();
+      const float pw = fixed_half_width ? 0.5f : pwm.Next();
       const float waveshape = waveshape_modulation.Next();
       
       const float square_amount = std::max(waveshape - 0.5f, 0.0f) * 2.0f;
@@ -180,7 +180,14 @@ class VariableShapeOscillator {
           if (slave_phase_ < pw) {
             break;
           }
-          float t = (slave_phase_ - pw) / (previous_pw_ - pw + slave_frequency);
+          float t;
+          if (fixed_half_width) {
+            // Preserve the packed edge timing: round the sum before subtracting.
+            volatile float edge = slave_frequency + previous_pw_;
+            t = (slave_phase_ - pw) / (edge - pw);
+          } else {
+            t = (slave_phase_ - pw) / (previous_pw_ - pw + slave_frequency);
+          }
           float triangle_step = (slope_up + slope_down) * slave_frequency;
           triangle_step *= triangle_amount;
           

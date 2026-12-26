@@ -97,7 +97,9 @@ void VirtualAnalogVCFEngine::Render(
   float sub_gain = max(fabsf(parameters.morph - 0.5f) - 0.3f, 0.0f) * 5.0f;
 
   oscillator_.Render(f0, pw, shape, out, size);
-  sub_oscillator_.Render(f0 * 0.501f, 0.5f, 1.0f, aux, size);
+  // This oscillator starts at half width and never receives PWM.
+  sub_oscillator_.Render<false, false, true>(
+      0.0f, f0 * 0.501f, 0.5f, 1.0f, 0.0f, aux, size);
   
   const float cutoff = f0 * SemitonesToRatio(
       (parameters.timbre - 0.2f) * 120.0f);
