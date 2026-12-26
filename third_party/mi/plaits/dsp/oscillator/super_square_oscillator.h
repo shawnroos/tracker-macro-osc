@@ -78,7 +78,7 @@ class SuperSquareOscillator {
 
     float next_sample = next_sample_;
     
-    while (size--) {
+    for (size_t remaining = size; remaining != 0; --remaining) {
       bool reset = false;
       bool transition_during_reset = false;
       float reset_time = 0.0f;

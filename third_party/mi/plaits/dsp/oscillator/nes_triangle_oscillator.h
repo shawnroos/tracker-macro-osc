@@ -70,9 +70,10 @@ class NESTriangleOscillator {
     stmlib::ParameterInterpolator fm(&frequency_, frequency, size);
     
     float next_sample = next_sample_;
-    while (size--) {
+    float phase = phase_;
+    for (size_t remaining = size; remaining != 0; --remaining) {
       const float frequency = fm.Next();
-      phase_ += frequency;
+      phase += frequency;
       
       // Compute the point at which we transition between the "full resolution"
       // NES triangle, and a naive band-limited triangle.
@@ -86,21 +87,21 @@ class NESTriangleOscillator {
       next_sample = 0.0f;
       
       // Handle the discontinuity at the top of the naive triangle.
-      if (ascending_ && phase_ >= 0.5f) {
+      if (ascending_ && phase >= 0.5f) {
         float discontinuity = 4.0f * frequency * tri_gain;
         if (discontinuity) {
-          float t = (phase_ - 0.5f) / frequency;
+          float t = (phase - 0.5f) / frequency;
           this_sample -= stmlib::ThisIntegratedBlepSample(t) * discontinuity;
           next_sample -= stmlib::NextIntegratedBlepSample(t) * discontinuity;
         }
         ascending_ = false;
       }
 
-      int next_step = static_cast<int>(phase_ * num_steps_f);
+      int next_step = static_cast<int>(phase * num_steps_f);
       if (next_step != step_) {
         bool wrap = false;
         if (next_step >= num_steps) {
-          phase_ -= 1.0f;
+          phase -= 1.0f;
           next_step -= num_steps;
           wrap = true;
         }
@@ -117,7 +118,7 @@ class NESTriangleOscillator {
         // Handle the discontinuity at each step of the NES triangle.
         discontinuity *= nes_gain;
         if (discontinuity) {
-          float frac = (phase_ * num_steps_f - static_cast<float>(next_step));
+          float frac = (phase * num_steps_f - static_cast<float>(next_step));
           float t = frac / (frequency * num_steps_f);
           this_sample += stmlib::ThisBlepSample(t) * discontinuity;
           next_sample += stmlib::NextBlepSample(t) * discontinuity;
@@ -127,7 +128,7 @@ class NESTriangleOscillator {
         if (wrap) {
           float discontinuity = 4.0f * frequency * tri_gain;
           if (discontinuity) {
-            float t = phase_ / frequency;
+            float t = phase / frequency;
             this_sample += stmlib::ThisIntegratedBlepSample(t) * discontinuity;
             next_sample += stmlib::NextIntegratedBlepSample(t) * discontinuity;
           }
@@ -142,10 +143,11 @@ class NESTriangleOscillator {
 
       // Contribution from naive triangle.
       next_sample += tri_gain * \
-          (phase_ < 0.5f ? 2.0f * phase_ : 2.0f - 2.0f * phase_);
+          (phase < 0.5f ? 2.0f * phase : 2.0f - 2.0f * phase);
       
       *out++ = this_sample * scale - 1.0f;
     }
+    phase_ = phase;
     next_sample_ = next_sample;
   }
  
