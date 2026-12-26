@@ -11,7 +11,8 @@ covers Chords, Inharm String and Additive. [The ninth pass](trash-models-round-9
 covers Swarm, String Machine and Chiptune. [The tenth pass](trash-models-round-10.md)
 covers Wavetable, Inharm String, VA + Filter and Chiptune.
 [The eleventh pass](trash-models-round-11.md) covers Formant, Chords,
-Swarm, Snare Drum, String Machine and the cumulative results.
+Swarm, Snare Drum and String Machine. [The twelfth pass](trash-models-round-12.md)
+covers Speech, Hi-Hat, Wavetable and the cumulative results.
 
 The four retained changes reduced work on **20 of 72 presets**. The other 52
 were unchanged. Of 10,648 measured blocks, 2,261 used fewer instructions,
