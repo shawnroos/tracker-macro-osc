@@ -139,6 +139,11 @@ void String::ProcessInternal(
   
   float ap_gain = -0.618f * non_linearity_amount / (0.15f + fabsf(non_linearity_amount));
   
+  // Both histories are private to this string throughout the block.
+  DCBlocker dc_blocker = dc_blocker_;
+  float& history = non_linearity == STRING_NON_LINEARITY_DISPERSION
+      ? dispersion_noise_ : curved_bridge_;
+  float feedback = history;
   float current = out_sample_[0];
   float previous = out_sample_[1];
   while (size--) {
@@ -151,10 +156,10 @@ void String::ProcessInternal(
       
       if (non_linearity == STRING_NON_LINEARITY_DISPERSION) {
         float noise = Random::GetFloat() - 0.5f;
-        ONE_POLE(dispersion_noise_, noise, noise_filter)
-        delay *= 1.0f + dispersion_noise_ * noise_amount;
+        ONE_POLE(feedback, noise, noise_filter)
+        delay *= 1.0f + feedback * noise_amount;
       } else {
-        delay *= 1.0f - curved_bridge_ * bridge_curving;
+        delay *= 1.0f - feedback * bridge_curving;
       }
       
       if (non_linearity == STRING_NON_LINEARITY_DISPERSION) {
@@ -173,13 +178,13 @@ void String::ProcessInternal(
       if (non_linearity == STRING_NON_LINEARITY_CURVED_BRIDGE) {
         float value = fabsf(s) - 0.025f;
         float sign = s > 0.0f ? 1.0f : -1.5f;
-        curved_bridge_ = (fabsf(value) + value) * sign;
+        feedback = (fabsf(value) + value) * sign;
       }
     
       s += *in;
       CONSTRAIN(s, -20.0f, +20.0f);
       
-      dc_blocker_.Process(&s, 1);
+      dc_blocker.Process(&s, 1);
       s = iir_damping_filter_.Process<FILTER_MODE_LOW_PASS>(s);
       string_.Write(s);
 
@@ -189,6 +194,8 @@ void String::ProcessInternal(
     *out++ += Crossfade(previous, current, src_phase);
     in++;
   }
+  dc_blocker_ = dc_blocker;
+  history = feedback;
   src_phase_ = src_phase;
   out_sample_[0] = current;
   out_sample_[1] = previous;
