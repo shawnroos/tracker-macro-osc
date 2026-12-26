@@ -118,11 +118,11 @@ class StringSynthOscillator {
     float phase = phase_;
     float next_sample = next_sample_;
     int segment = segment_;
-    // String Machine sustains four divide-down voices. Their saw origins
-    // only change when the corresponding segment changes.
-    float base_4 = float(segment & 4);
-    float base_2 = float(segment & 6);
-    float base_1 = float(segment & 7);
+    // Each saw is centered on an exact half-integer or integer. For String
+    // Machine, compute those centers only when a segment changes.
+    float center_4 = float(segment & 4) + 2.0f;
+    float center_2 = float(segment & 6) + 1.0f;
+    float center_1 = float(segment & 7) + 0.5f;
     while (size--) {
       float this_sample = next_sample;
       next_sample = 0.0f;
@@ -155,19 +155,19 @@ class StringSynthOscillator {
           this_sample += stmlib::ThisBlepSample(t) * discontinuity;
           next_sample += stmlib::NextBlepSample(t) * discontinuity;
         }
-        base_4 = float(next_segment & 4);
-        base_2 = float(next_segment & 6);
-        base_1 = float(next_segment & 7);
+        center_4 = float(next_segment & 4) + 2.0f;
+        center_2 = float(next_segment & 6) + 1.0f;
+        center_1 = float(next_segment & 7) + 0.5f;
       }
       segment = next_segment;
 
-      const float origin_4 = cache_segments ? base_4 : float(segment & 4);
-      const float origin_2 = cache_segments ? base_2 : float(segment & 6);
-      const float origin_1 = cache_segments ? base_1 : float(segment & 7);
+      const float origin_4 = cache_segments ? center_4 : float(segment & 4);
+      const float origin_2 = cache_segments ? center_2 : float(segment & 6);
+      const float origin_1 = cache_segments ? center_1 : float(segment & 7);
       next_sample += (phase - 4.0f) * saw_8_gain * 0.125f;
-      next_sample += (phase - origin_4 - 2.0f) * saw_4_gain * 0.25f;
-      next_sample += (phase - origin_2 - 1.0f) * saw_2_gain * 0.5f;
-      next_sample += (phase - origin_1 - 0.5f) * saw_1_gain;
+      next_sample += (phase - origin_4 - (cache_segments ? 0.0f : 2.0f)) * saw_4_gain * 0.25f;
+      next_sample += (phase - origin_2 - (cache_segments ? 0.0f : 1.0f)) * saw_2_gain * 0.5f;
+      next_sample += (phase - origin_1 - (cache_segments ? 0.0f : 0.5f)) * saw_1_gain;
       *out++ += 2.0f * this_sample;
     }
     next_sample_ = next_sample;
