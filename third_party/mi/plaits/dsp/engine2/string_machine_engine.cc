@@ -29,6 +29,7 @@
 #include "plaits/dsp/engine2/string_machine_engine.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "plaits/resources.h"
 
@@ -37,6 +38,22 @@ namespace plaits {
 using namespace std;
 using namespace stmlib;
 
+inline void StringMachineEngine::LowPass::SetCutoff(
+    float cutoff, float damping) {
+  // Use NaiveSvf's conditional clamp. With std::min the ARM build
+  // folds the cutoff scales into the threshold and changes rounding.
+  cutoff = cutoff < 0.158f ? cutoff : 0.158f;
+  f = 2.0f * M_PI_F * cutoff;
+  damp = damping;
+}
+
+inline float StringMachineEngine::LowPass::Process(float input) {
+  const float notch = std::fma(-damp, bp, input);
+  lp = std::fma(f, bp, lp);
+  bp = std::fma(f, notch - lp, bp);
+  return lp;
+}
+
 void StringMachineEngine::Init(BufferAllocator* allocator) {
   for (int i = 0; i < kChordNumNotes; ++i) {
     divide_down_voice_[i].Init();
@@ -44,8 +61,10 @@ void StringMachineEngine::Init(BufferAllocator* allocator) {
   chords_.Init(allocator);
   morph_lp_ = 0.0f;
   timbre_lp_ = 0.0f;
-  svf_[0].Init();
-  svf_[1].Init();
+  for (auto& filter : svf_) {
+    filter.SetCutoff(0.01f, 1.0f / 100.0f);
+    filter.lp = filter.bp = 0.0f;
+  }
   ensemble_.Init(allocator->Allocate<Ensemble::E::T>(1024));
 }
 
@@ -116,16 +135,22 @@ void StringMachineEngine::Render(
   
   // Pass through VCF.
   const float cutoff = 2.2f * f0 * SemitonesToRatio(120.0f * parameters.timbre);
-  svf_[0].set_f_q<FREQUENCY_DIRTY>(cutoff, 1.0f);
-  svf_[1].set_f_q<FREQUENCY_DIRTY>(cutoff * 1.5f, 1.0f);
+  LowPass left = svf_[0];
+  LowPass right = svf_[1];
+  // Keep the packed notch rounding. With a constant 1, fast-math can
+  // regroup (input - bp) - lp into input - (bp + lp).
+  const volatile float damping = 1.0f;
+  left.SetCutoff(cutoff, damping);
+  right.SetCutoff(cutoff * 1.5f, damping);
 
-  // Mixdown.
   for (size_t i = 0; i < size; ++i) {
-    const float l = svf_[0].Process<FILTER_MODE_LOW_PASS>(out[i]);
-    const float r = svf_[1].Process<FILTER_MODE_LOW_PASS>(aux[i]);
-    out[i] = 0.66f * l + 0.33f * r;
-    aux[i] = 0.66f * r + 0.33f * l;
+    const float l = left.Process(out[i]);
+    const float r = right.Process(aux[i]);
+    out[i] = std::fma(0.66f, l, 0.33f * r);
+    aux[i] = std::fma(0.66f, r, 0.33f * l);
   }
+  svf_[0] = left;
+  svf_[1] = right;
 
   // Ensemble FX.
   const float amount = fabsf(parameters.timbre - 0.5f) * 2.0f;

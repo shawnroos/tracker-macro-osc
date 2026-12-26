@@ -57,7 +57,15 @@ class StringMachineEngine : public Engine {
   
   Ensemble ensemble_;
   StringSynthOscillator divide_down_voice_[kChordNumNotes];
-  stmlib::NaiveSvf svf_[2];
+  // The FREQUENCY_DIRTY low-pass path of NaiveSvf, with copyable state.
+  struct LowPass {
+    float f, damp, lp, bp;
+
+    void SetCutoff(float cutoff, float damping);
+    float Process(float input);
+  };
+  static_assert(sizeof(LowPass) == sizeof(stmlib::NaiveSvf), "SVF size");
+  LowPass svf_[2];
   
   float morph_lp_;
   float timbre_lp_;
