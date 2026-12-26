@@ -112,6 +112,11 @@ class Oscillator {
     stmlib::ParameterInterpolator fm(&frequency_, frequency, size);
     stmlib::ParameterInterpolator pwm(&pw_, pw, size);
   
+    // Only the Waveshaper ramps carry phase and edge state locally.
+    const bool ramp = shape == OSCILLATOR_SHAPE_SLOPE ||
+                      shape == OSCILLATOR_SHAPE_TRIANGLE;
+    float phase = phase_;
+    bool high = high_;
     float next_sample = next_sample_;
   
     while (size--) {
@@ -132,7 +137,7 @@ class Oscillator {
       if (has_external_fm) {
         CONSTRAIN(pw, fabsf(frequency) * 2.0f, 1.0f - 2.0f * fabsf(frequency))
       }
-      phase_ += frequency;
+      if (!ramp) phase_ += frequency;
       
       if (shape <= OSCILLATOR_SHAPE_SAW) {
         if (phase_ >= 1.0f) {
@@ -155,41 +160,42 @@ class Oscillator {
           *out++ = 4.0f * lp_state_;
           hp_state_ = this_sample;
         }
-      } else if (shape <= OSCILLATOR_SHAPE_SLOPE) {
+      } else if (ramp) {
+        phase += frequency;
         float slope_up = 2.0f;
         float slope_down = 2.0f;
         if (shape == OSCILLATOR_SHAPE_SLOPE) {
           slope_up = 1.0f / (pw);
           slope_down = 1.0f / (1.0f - pw);
         }
-        if (high_ ^ (phase_ < pw)) {
-          float t = (phase_ - pw) / frequency;
+        if (high ^ (phase < pw)) {
+          float t = (phase - pw) / frequency;
           float discontinuity = (slope_up + slope_down) * frequency;
           if (through_zero_fm && frequency < 0.0f) {
             discontinuity = -discontinuity;
           }
           this_sample -= stmlib::ThisIntegratedBlepSample(t) * discontinuity;
           next_sample -= stmlib::NextIntegratedBlepSample(t) * discontinuity;
-          high_ = phase_ < pw;
+          high = phase < pw;
         }
-        if (phase_ >= 1.0f) {
-          phase_ -= 1.0f;
-          float t = phase_ / frequency;
+        if (phase >= 1.0f) {
+          phase -= 1.0f;
+          float t = phase / frequency;
           float discontinuity = (slope_up + slope_down) * frequency;
           this_sample += stmlib::ThisIntegratedBlepSample(t) * discontinuity;
           next_sample += stmlib::NextIntegratedBlepSample(t) * discontinuity;
-          high_ = true;
-        } else if (through_zero_fm && phase_ < 0.0f) {
-          float t = phase_ / frequency;
-          phase_ += 1.0f;
+          high = true;
+        } else if (through_zero_fm && phase < 0.0f) {
+          float t = phase / frequency;
+          phase += 1.0f;
           float discontinuity = (slope_up + slope_down) * frequency;
           this_sample -= stmlib::ThisIntegratedBlepSample(t) * discontinuity;
           next_sample -= stmlib::NextIntegratedBlepSample(t) * discontinuity;
-          high_ = false;
+          high = false;
         }
-        next_sample += high_
-          ? phase_ * slope_up
-          : 1.0f - (phase_ - pw) * slope_down;
+        next_sample += high
+          ? phase * slope_up
+          : 1.0f - (phase - pw) * slope_down;
         *out++ = 2.0f * this_sample - 1.0f;
       } else {
         if (high_ ^ (phase_ >= pw)) {
@@ -237,6 +243,10 @@ class Oscillator {
           *out++ = this_sample;
         }
       }
+    }
+    if (ramp) {
+      phase_ = phase;
+      high_ = high;
     }
     next_sample_ = next_sample;
   }
