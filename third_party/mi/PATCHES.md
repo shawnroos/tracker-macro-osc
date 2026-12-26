@@ -6,6 +6,7 @@ commits named in `NOTICE.md`.
 
 | File | Change | Why |
 |---|---|---|
+| `plaits/dsp/fm/operator.h` | Index modulation and output with one sample counter. | Avoid moving pointers on the stack in all three six-operator banks. Preserve overlapping buffers and additive output. |
 | `plaits/dsp/engine2/six_op_engine.cc` | Copy the FM carry buffer with a fixed-size transfer for 12 frames. Keep the general fallback. | The packed build otherwise uses a byte loop twice per render. |
 | `plaits/dsp/oscillator/string_synth_oscillator.h` | Read the registration directly unless a high note needs an octave shift. | Avoid a seven-float copy in String Machine and Chords. |
 | `plaits/dsp/speech/lpc_speech_synth_controller.cc` | Initialize the excitation and speech carry pair directly. | Avoid a byte-copy call per LPC output sample. |
@@ -15,7 +16,8 @@ commits named in `NOTICE.md`.
 | `plaits/dsp/drums/synthetic_bass_drum.h` | Use the absolute-value intrinsic in the triangle and transistor VCA. | Avoid helper calls in the synthetic kick. The analog diode must keep its original rounding. |
 | `plaits/dsp/oscillator/wavetable_oscillator.h` | Copy each oscillator's two-float differentiator state into the render loop and store it back once. | Avoid repeated loads and stores in Chords without sharing history. |
 | `plaits/dsp/oscillator/grainlet_oscillator.h`, `oscillator/z_oscillator.h` | Keep each oscillator's phases local during rendering and store them once at the end. | Reduce per-sample memory traffic in Formant without changing phase resets. |
-| `plaits/dsp/fx/ensemble.h` | Read amount and depth and compute the dry and modulation scales once per block. | Avoid repeated control loads in String Machine while updating all six delay taps per sample. |
+| `plaits/dsp/engine2/string_machine_engine.h`, `string_machine_engine.cc` | Carry both low-pass states through the stereo loop. Keep the NaiveSvf conditional clamp and the packed notch and mix rounding. | Avoid per-sample state transfers. Substituting `std::min` changed Cello Fifths on ARM. |
+| `plaits/dsp/fx/ensemble.h` | Compute the dry and modulation scales once per block. Clear the full delay in groups of 16 on reset. | Avoid repeated control loads and reduce switch peaks without deferring any clear or skipping any of the six delay taps. |
 | `plaits/dsp/oscillator/sine_oscillator.h` | Group four additive sine samples per loop, then render the remainder. | Reduce loop overhead in Swarm without changing the recurrence or voice count. |
 | `plaits/dsp/engine/fm_engine.cc` | Store the feedback sample once per render. | Keep the four 2-Op FM oversampling steps without intermediate state writes. |
 | `plaits/dsp/engine/waveshaping_engine.cc`, `oscillator/oscillator.h` | Use the fixed triangle for the auxiliary oscillator and skip the unused PWM clamp. | The width stays at 0.5, so both slopes are always 2. |
