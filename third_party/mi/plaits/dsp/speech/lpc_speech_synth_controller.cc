@@ -163,37 +163,43 @@ void LPCSpeechSynthController::Render(
   
   ParameterInterpolator gain_modulation(&gain_, gain, size);
   
-  while (size--) {
-    float this_sample[2] = {next_sample_[0], next_sample_[1]};
-    fill(&next_sample_[0], &next_sample_[2], 0.0f);
-    
-    clock_phase_ += rate;
-    if (clock_phase_ >= 1.0f) {
-      clock_phase_ -= 1.0f;
-      float reset_time = clock_phase_ / rate;
+  float clock = clock_phase_;
+  float sample[2] = {sample_[0], sample_[1]};
+  float next[2] = {next_sample_[0], next_sample_[1]};
+  for (; size != 0; --size) {
+    float this_sample[2] = {next[0], next[1]};
+    next[0] = next[1] = 0.0f;
+
+    clock += rate;
+    if (clock >= 1.0f) {
+      clock -= 1.0f;
+      const float reset_time = clock / rate;
       float new_sample[2];
-      
       synth_.Render(
           prosody_amount,
           pitch_shift,
           &new_sample[0],
           &new_sample[1], 1);
-      
-      float discontinuity[2] = {
-        new_sample[0] - sample_[0],
-        new_sample[1] - sample_[1]
-      };
-      this_sample[0] += discontinuity[0] * ThisBlepSample(reset_time);
-      next_sample_[0] += discontinuity[0] * NextBlepSample(reset_time);
-      this_sample[1] += discontinuity[1] * ThisBlepSample(reset_time);
-      next_sample_[1] += discontinuity[1] * NextBlepSample(reset_time);
-      copy(&new_sample[0], &new_sample[2], &sample_[0]);
+
+      for (int i = 0; i < 2; ++i) {
+        const float step = new_sample[i] - sample[i];
+        this_sample[i] += step * ThisBlepSample(reset_time);
+        // Round the correction before adding the new level, as on ARM.
+        const volatile float correction = step * NextBlepSample(reset_time);
+        next[i] = correction;
+        sample[i] = new_sample[i];
+      }
     }
-    next_sample_[0] += sample_[0];
-    next_sample_[1] += sample_[1];
+    next[0] += sample[0];
+    next[1] += sample[1];
     const float gain = gain_modulation.Next();
     *excitation++ = this_sample[0] * gain;
     *output++ = this_sample[1] * gain;
+  }
+  clock_phase_ = clock;
+  for (int i = 0; i < 2; ++i) {
+    sample_[i] = sample[i];
+    next_sample_[i] = next[i];
   }
 }
 
