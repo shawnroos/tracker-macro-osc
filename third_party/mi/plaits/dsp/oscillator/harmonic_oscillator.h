@@ -52,17 +52,26 @@ class HarmonicOscillator {
     }
   }
   
-  template<int first_harmonic_index, bool reuse_fundamental>
+  template<int first_harmonic_index>
   void Render(
       float frequency,
       const float* amplitudes,
       float* fundamental,
       float* out,
-      size_t size) {
+      size_t size,
+      const HarmonicOscillator* source = nullptr) {
     if (frequency >= 0.5f) {
       frequency = 0.5f;
     }
     
+    // The organ uses the cached fundamental for every sample. Its clock
+    // ends at the source's exact phase and ramp value, including rounding.
+    // Higher banks still need every intermediate phase for their seeds.
+    const bool follow_clock = source && first_harmonic_index == 1;
+    if (follow_clock) {
+      phase_ = source->phase_;
+      frequency_ = source->frequency_;
+    }
     stmlib::ParameterInterpolator am[num_harmonics];
     stmlib::ParameterInterpolator fm(&frequency_, frequency, size);
     
@@ -75,12 +84,14 @@ class HarmonicOscillator {
     }
 
     while (size--) {
-      phase_ += fm.Next();
-      if (phase_ >= 1.0f) {
-        phase_ -= 1.0f;
+      if (!follow_clock) {
+        phase_ += fm.Next();
+        if (phase_ >= 1.0f) {
+          phase_ -= 1.0f;
+        }
       }
       float two_x;
-      if (reuse_fundamental) {
+      if (source) {
         two_x = *fundamental++;
       } else {
         two_x = 2.0f * SineNoWrap(phase_);
