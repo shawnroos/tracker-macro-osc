@@ -125,7 +125,7 @@ void StringMachineEngine::Render(
     const float note_f0 = f0 * chords_.ratio(note);
     float divide_down_gain = 4.0f - note_f0 * 32.0f;
     CONSTRAIN(divide_down_gain, 0.0f, 1.0f);
-    divide_down_voice_[note].Render(
+    divide_down_voice_[note].Render<true>(
         note_f0,
         harmonics,
         0.25f * divide_down_gain,
