@@ -8,7 +8,8 @@ for six-operator FM and String Machine peaks. [The sixth pass](trash-models-roun
 covers five further changes. [The seventh pass](trash-models-round-7.md)
 covers Additive, Inharm String, Bass Drum and Hi-Hat. [The eighth pass](trash-models-round-8.md)
 covers Chords, Inharm String and Additive. [The ninth pass](trash-models-round-9.md)
-covers Swarm, String Machine, Chiptune and the cumulative results.
+covers Swarm, String Machine and Chiptune. [The tenth pass](trash-models-round-10.md)
+covers Wavetable, Inharm String, VA + Filter, Chiptune and the cumulative results.
 
 The four retained changes reduced work on **20 of 72 presets**. The other 52
 were unchanged. Of 10,648 measured blocks, 2,261 used fewer instructions,
