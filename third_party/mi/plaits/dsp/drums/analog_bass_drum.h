@@ -31,6 +31,8 @@
 
 #include <algorithm>
 
+#include <cmath>
+
 #include "stmlib/dsp/dsp.h"
 #include "stmlib/dsp/filter.h"
 #include "stmlib/dsp/parameter_interpolator.h"
@@ -67,7 +69,8 @@ class AnalogBassDrum {
       return x;
     } else {
       x *= 2.0f;
-      return 0.7f * x / (1.0f + fabsf(x));
+      // In this branch x is negative, so its magnitude is -x.
+      return 0.7f * x / (1.0f - x);
     }
   }
   
@@ -147,9 +150,12 @@ class AnalogBassDrum {
       float punch = 0.7f + Diode(10.0f * lp_out_ - 1.0f);
 
       // Q43 / R165
-      float attack_fm = fm_pulse_lp_ * 1.7f * attack_fm_amount;
-      float self_fm = punch * 0.08f * self_fm_amount;
-      float f = f0 * (1.0f + attack_fm + self_fm);
+      // Keep the packed ordering: round the self modulation, fuse the
+      // attack term into it, then add the unmodulated frequency ratio.
+      const float self_fm = punch * (0.08f * self_fm_amount);
+      const float modulation = std::fma(
+          fm_pulse_lp_, 1.7f * attack_fm_amount, self_fm);
+      float f = f0 * (1.0f + modulation);
       CONSTRAIN(f, 0.0f, 0.4f);
 
       float resonator_out;
