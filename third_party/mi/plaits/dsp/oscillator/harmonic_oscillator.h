@@ -52,10 +52,11 @@ class HarmonicOscillator {
     }
   }
   
-  template<int first_harmonic_index>
+  template<int first_harmonic_index, bool reuse_fundamental>
   void Render(
       float frequency,
       const float* amplitudes,
+      float* fundamental,
       float* out,
       size_t size) {
     if (frequency >= 0.5f) {
@@ -78,7 +79,13 @@ class HarmonicOscillator {
       if (phase_ >= 1.0f) {
         phase_ -= 1.0f;
       }
-      const float two_x = 2.0f * SineNoWrap(phase_);
+      float two_x;
+      if (reuse_fundamental) {
+        two_x = *fundamental++;
+      } else {
+        two_x = 2.0f * SineNoWrap(phase_);
+        *fundamental++ = two_x;
+      }
       float previous, current;
       if (first_harmonic_index == 1) {
         previous = 1.0f;

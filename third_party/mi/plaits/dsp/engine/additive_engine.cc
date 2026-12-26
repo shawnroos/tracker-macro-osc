@@ -144,8 +144,11 @@ void AdditiveEngine::Render(
       &amplitudes_[0],
       nullptr,
       24);
-  harmonic_oscillator_[0].Render<1>(f0, &amplitudes_[0], out, size);
-  harmonic_oscillator_[1].Render<13>(f0, &amplitudes_[12], out, size);
+  // All three banks start together and advance with the same f0 ramp.
+  // Cache twice the fundamental in aux. The organ reads each sample
+  // before replacing it with its own output.
+  harmonic_oscillator_[0].Render<1, false>(f0, &amplitudes_[0], aux, out, size);
+  harmonic_oscillator_[1].Render<13, true>(f0, &amplitudes_[12], aux, out, size);
 
   UpdateAmplitudes(
       centroid,
@@ -155,7 +158,7 @@ void AdditiveEngine::Render(
       organ_harmonics,
       8);
 
-  harmonic_oscillator_[2].Render<1>(f0, &amplitudes_[24], aux, size);
+  harmonic_oscillator_[2].Render<1, true>(f0, &amplitudes_[24], aux, aux, size);
 }
 
 }  // namespace plaits
