@@ -237,27 +237,33 @@ class HiHat {
     float noise_f = f0 * (16.0f + 16.0f * (1.0f - noisiness));
     CONSTRAIN(noise_f, 0.0f, 0.5f);
     
+    float clock = noise_clock_;
+    float noise = noise_sample_;
     for (size_t i = 0; i < size; ++i) {
-      noise_clock_ += noise_f;
-      if (noise_clock_ >= 1.0f) {
-        noise_clock_ -= 1.0f;
-        noise_sample_ = stmlib::Random::GetFloat() - 0.5f;
+      clock += noise_f;
+      if (clock >= 1.0f) {
+        clock -= 1.0f;
+        noise = stmlib::Random::GetFloat() - 0.5f;
       }
-      out[i] += noisiness * (noise_sample_ - out[i]);
+      out[i] += noisiness * (noise - out[i]);
     }
+    noise_clock_ = clock;
+    noise_sample_ = noise;
 
     // Apply VCA.
     stmlib::ParameterInterpolator sustain_gain(
         &sustain_gain_,
         accent * decay,
         size);
+    float envelope = envelope_;
     for (size_t i = 0; i < size; ++i) {
       VCA vca;
-      envelope_ *= envelope_ > 0.5f || !two_stage_envelope
+      envelope *= envelope > 0.5f || !two_stage_envelope
           ? envelope_decay
           : cut_decay;
-      out[i] = vca(out[i], sustain ? sustain_gain.Next() : envelope_);
+      out[i] = vca(out[i], sustain ? sustain_gain.Next() : envelope);
     }
+    envelope_ = envelope;
     
     hpf_.set_f_q<stmlib::FREQUENCY_ACCURATE>(cutoff, 0.5f);
     hpf_.Process<stmlib::FILTER_MODE_HIGH_PASS>(out, out, size);
