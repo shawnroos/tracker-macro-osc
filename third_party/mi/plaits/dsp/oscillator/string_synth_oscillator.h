@@ -123,7 +123,7 @@ class StringSynthOscillator {
     float center_4 = float(segment & 4) + 2.0f;
     float center_2 = float(segment & 6) + 1.0f;
     float center_1 = float(segment & 7) + 0.5f;
-    while (size--) {
+    for (size_t remaining = size; remaining != 0; --remaining) {
       float this_sample = next_sample;
       next_sample = 0.0f;
   

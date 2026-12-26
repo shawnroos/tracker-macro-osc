@@ -118,8 +118,13 @@ void StringMachineEngine::Render(
   harmonics[kChordNumHarmonics * 2] = 0.0f;
 
   // Render string/organ sound.
-  fill(&out[0], &out[size], 0.0f);
-  fill(&aux[0], &aux[size], 0.0f);
+  if (size == kBlockSize) {
+    fill_n(out, kBlockSize, 0.0f);
+    fill_n(aux, kBlockSize, 0.0f);
+  } else {
+    fill_n(out, size, 0.0f);
+    fill_n(aux, size, 0.0f);
+  }
   const float f0 = NoteToFrequency(parameters.note) * 0.998f;
   for (int note = 0; note < kChordNumNotes; ++note) {
     const float note_f0 = f0 * chords_.ratio(note);

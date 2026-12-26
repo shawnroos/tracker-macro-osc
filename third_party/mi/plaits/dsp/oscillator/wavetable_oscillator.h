@@ -135,7 +135,7 @@ class WavetableOscillator {
     float lp = lp_;
     float phase = phase_;
     Differentiator differentiator = differentiator_;
-    while (size--) {
+    for (size_t remaining = size; remaining != 0; --remaining) {
       const float f0 = frequency_modulation.Next();
       const float cutoff = __builtin_fminf(float(wavetable_size) * f0, 1.0f);
       const float scale = approximate_scale ? 1.0f : 1.0f / (f0 * 131072.0f);

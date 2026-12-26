@@ -170,9 +170,21 @@ void ChordEngine::Render(
     }
   }
   
-  for (size_t i = 0; i < size; ++i) {
+  const auto mix = [&](size_t i) {
     out[i] += aux[i];
     aux[i] *= 3.0f;
+  };
+  if (size == kBlockSize && kBlockSize == 12) {
+    for (size_t i = 0; i < 12; i += 4) {
+      mix(i);
+      mix(i + 1);
+      mix(i + 2);
+      mix(i + 3);
+    }
+  } else {
+    for (size_t i = 0; i < size; ++i) {
+      mix(i);
+    }
   }
 }
 
