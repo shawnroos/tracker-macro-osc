@@ -118,7 +118,11 @@ class RingModNoise {
     const float f3b = 10500.0f / kSampleRate * ratio;
     const float f[3][2] = { { f1a, f1b }, { f2a, f2b }, { f3a, f3b } };
     
-    std::fill(&out[0], &out[size], 0.0f);
+    if (size == kBlockSize) {
+      std::fill_n(out, kBlockSize, 0.0f);
+    } else {
+      std::fill_n(out, size, 0.0f);
+    }
     
     for (int i = 0; i < 3; ++i) {
       RenderPair(&oscillator_[2 * i], f[i], temp_1, temp_2, out, size);
@@ -135,8 +139,20 @@ class RingModNoise {
       size_t size) {
     osc[0].Render<OSCILLATOR_SHAPE_SQUARE>(f[0], 0.5f, temp_1, size);
     osc[1].Render<OSCILLATOR_SHAPE_SAW>(f[1], 0.5f, temp_2, size);
-    while (size--) {
-      *out++ += *temp_1++ * *temp_2++;
+    const auto mix = [&](size_t i) {
+      out[i] += temp_1[i] * temp_2[i];
+    };
+    if (size == kBlockSize && kBlockSize == 12) {
+      for (size_t i = 0; i < 12; i += 4) {
+        mix(i);
+        mix(i + 1);
+        mix(i + 2);
+        mix(i + 3);
+      }
+    } else {
+      for (size_t i = 0; i < size; ++i) {
+        mix(i);
+      }
     }
   }
   Oscillator oscillator_[6];
