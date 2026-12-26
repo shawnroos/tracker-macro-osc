@@ -87,6 +87,9 @@ class ZOscillator {
         mode,
         size);
 
+    float carrier_phase = carrier_phase_;
+    float discontinuity_phase = discontinuity_phase_;
+    float formant_phase = formant_phase_;
     float next_sample = next_sample_;
     
     while (size--) {
@@ -99,20 +102,20 @@ class ZOscillator {
       const float f0 = carrier_frequency_modulation.Next();
       const float f1 = formant_frequency_modulation.Next();
     
-      discontinuity_phase_ += 2.0f * f0;
-      carrier_phase_ += f0;
-      reset = discontinuity_phase_ >= 1.0f;
+      discontinuity_phase += 2.0f * f0;
+      carrier_phase += f0;
+      reset = discontinuity_phase >= 1.0f;
       
       if (reset) {
-        discontinuity_phase_ -= 1.0f;
-        reset_time = discontinuity_phase_ / (2.0f * f0);
+        discontinuity_phase -= 1.0f;
+        reset_time = discontinuity_phase / (2.0f * f0);
         
-        float carrier_phase_before = carrier_phase_ >= 1.0f ? 1.0f : 0.5f;
-        float carrier_phase_after = carrier_phase_ >= 1.0f ? 0.0f : 0.5f;
+        float carrier_phase_before = carrier_phase >= 1.0f ? 1.0f : 0.5f;
+        float carrier_phase_after = carrier_phase >= 1.0f ? 0.0f : 0.5f;
         float before = Z(
             carrier_phase_before,
             1.0f,
-            formant_phase_ + (1.0f - reset_time) * f1,
+            formant_phase + (1.0f - reset_time) * f1,
             carrier_shape_modulation.subsample(1.0f - reset_time),
             mode_modulation.subsample(1.0f - reset_time));
 
@@ -126,31 +129,34 @@ class ZOscillator {
         float discontinuity = after - before;
         this_sample += discontinuity * stmlib::ThisBlepSample(reset_time);
         next_sample += discontinuity * stmlib::NextBlepSample(reset_time);
-        formant_phase_ = reset_time * f1;
+        formant_phase = reset_time * f1;
         
-        if (carrier_phase_ > 1.0f) {
-          carrier_phase_ = discontinuity_phase_ * 0.5f;
+        if (carrier_phase > 1.0f) {
+          carrier_phase = discontinuity_phase * 0.5f;
         }
       } else {
-        formant_phase_ += f1;
-        if (formant_phase_ >= 1.0f) {
-          formant_phase_ -= 1.0f;
+        formant_phase += f1;
+        if (formant_phase >= 1.0f) {
+          formant_phase -= 1.0f;
         }
       }
       
-      if (carrier_phase_ >= 1.0f) {
-        carrier_phase_ -= 1.0f;
+      if (carrier_phase >= 1.0f) {
+        carrier_phase -= 1.0f;
       }
       
       next_sample += Z(
-          carrier_phase_,
-          discontinuity_phase_,
-          formant_phase_,
+          carrier_phase,
+          discontinuity_phase,
+          formant_phase,
           carrier_shape_modulation.Next(),
           mode_modulation.Next());
       *out++ = this_sample;
     }
     
+    carrier_phase_ = carrier_phase;
+    discontinuity_phase_ = discontinuity_phase;
+    formant_phase_ = formant_phase;
     next_sample_ = next_sample;
   }
 

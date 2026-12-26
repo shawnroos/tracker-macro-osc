@@ -86,6 +86,8 @@ class GrainletOscillator {
         carrier_bleed,
         size);
 
+    float carrier_phase = carrier_phase_;
+    float formant_phase = formant_phase_;
     float next_sample = next_sample_;
     
     while (size--) {
@@ -98,15 +100,15 @@ class GrainletOscillator {
       const float f0 = carrier_frequency_modulation.Next();
       const float f1 = formant_frequency_modulation.Next();
     
-      carrier_phase_ += f0;
-      reset = carrier_phase_ >= 1.0f;
+      carrier_phase += f0;
+      reset = carrier_phase >= 1.0f;
       
       if (reset) {
-        carrier_phase_ -= 1.0f;
-        reset_time = carrier_phase_ / f0;
+        carrier_phase -= 1.0f;
+        reset_time = carrier_phase / f0;
         float before = Grainlet(
             1.0f,
-            formant_phase_ + (1.0f - reset_time) * f1,
+            formant_phase + (1.0f - reset_time) * f1,
             carrier_shape_modulation.subsample(1.0f - reset_time),
             carrier_bleed_modulation.subsample(1.0f - reset_time));
 
@@ -119,22 +121,24 @@ class GrainletOscillator {
         float discontinuity = after - before;
         this_sample += discontinuity * stmlib::ThisBlepSample(reset_time);
         next_sample += discontinuity * stmlib::NextBlepSample(reset_time);
-        formant_phase_ = reset_time * f1;
+        formant_phase = reset_time * f1;
       } else {
-        formant_phase_ += f1;
-        if (formant_phase_ >= 1.0f) {
-          formant_phase_ -= 1.0f;
+        formant_phase += f1;
+        if (formant_phase >= 1.0f) {
+          formant_phase -= 1.0f;
         }
       }
       
       next_sample += Grainlet(
-          carrier_phase_,
-          formant_phase_,
+          carrier_phase,
+          formant_phase,
           carrier_shape_modulation.Next(),
           carrier_bleed_modulation.Next());
       *out++ = this_sample;
     }
     
+    carrier_phase_ = carrier_phase;
+    formant_phase_ = formant_phase;
     next_sample_ = next_sample;
   }
 
