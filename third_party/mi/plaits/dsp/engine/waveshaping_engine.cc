@@ -34,6 +34,7 @@
 #include "stmlib/utils/dsp.h"
 
 #include "plaits/dsp/oscillator/sine_oscillator.h"
+#include "plaits/dsp/oscillator/wavetable_oscillator.h"
 #include "plaits/resources.h"
 
 namespace plaits {
@@ -124,10 +125,13 @@ void WaveshapingEngine::Render(
     
     float mix = x + (y - x) * shape_fractional;
     float index = mix * wf_gain_modulation.Next() + 0.5f;
-    float fold = InterpolateHermite(
-        lut_fold + 1, index, 512.0f);
-    float fold_2 = -InterpolateHermite(
-        lut_fold_2 + 1, index, 512.0f);
+    // Both Hermite windows start one sample before the central point.
+    const float position = index * 512.0f;
+    MAKE_INTEGRAL_FRACTIONAL(position);
+    float fold = InterpolateWaveHermite(
+        lut_fold + position_integral, 0, position_fractional);
+    float fold_2 = -InterpolateWaveHermite(
+        lut_fold_2 + position_integral, 0, position_fractional);
     
     float sine = Sine(aux[i] * 0.25f + 0.5f);
     out[i] = fold;
