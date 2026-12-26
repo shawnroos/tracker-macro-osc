@@ -116,12 +116,16 @@ void ChiptuneEngine::Render(
     float aux_envelope_amount = envelope_shape_ * 20.0f;
     CONSTRAIN(aux_envelope_amount, 0.0f, 1.0f);
     
+    float envelope = envelope_state_;
+    float aux_amount = aux_envelope_amount_;
     for (size_t i = 0; i < size; ++i) {
-      ONE_POLE(aux_envelope_amount_, aux_envelope_amount, 0.01f);
-      envelope_state_ *= decay;
-      out[i] *= envelope_state_;
-      aux[i] *= 1.0f + aux_envelope_amount_ * (envelope_state_ - 1.0f);
+      ONE_POLE(aux_amount, aux_envelope_amount, 0.01f);
+      envelope *= decay;
+      out[i] *= envelope;
+      aux[i] *= 1.0f + aux_amount * (envelope - 1.0f);
     }
+    envelope_state_ = envelope;
+    aux_envelope_amount_ = aux_amount;
   }
 }
 
