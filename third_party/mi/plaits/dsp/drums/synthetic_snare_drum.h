@@ -62,9 +62,12 @@ class SyntheticSnareDrum {
     snare_lp_.Init();
   }
   
+  template<bool inline_magnitude>
   inline float DistortedSine(float phase) {
     float triangle = (phase < 0.5f ? phase : 1.0f - phase) * 4.0f - 1.3f;
-    return 2.0f * triangle / (1.0f + fabsf(triangle));
+    const float magnitude = inline_magnitude
+        ? __builtin_fabsf(triangle) : fabsf(triangle);
+    return 2.0f * triangle / (1.0f + magnitude);
   }
   
   void Render(
@@ -164,8 +167,10 @@ class SyntheticSnareDrum {
       }
       
       float drum = -0.1f;
-      drum += DistortedSine(phase_[0]) * 0.60f;
-      drum += DistortedSine(phase_[1]) * 0.25f;
+      // Keep the second call: inlining both lets the packed build
+      // reassociate the noise filter's gain with its input.
+      drum += DistortedSine<true>(phase_[0]) * 0.60f;
+      drum += DistortedSine<false>(phase_[1]) * 0.25f;
       drum *= drum_amplitude_ * drum_level;
       drum = drum_lp_.Process<stmlib::FILTER_MODE_LOW_PASS>(drum);
       
