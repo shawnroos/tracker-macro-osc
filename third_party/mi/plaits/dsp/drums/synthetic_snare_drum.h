@@ -120,6 +120,8 @@ class SyntheticSnareDrum {
         &sustain_gain_,
         accent * decay,
         size);
+    float phase[2] = {phase_[0], phase_[1]};
+    int hold = hold_counter_;
     while (size--) {
       if (sustain) {
         snare_amplitude_ = sustain_gain.Next();
@@ -133,8 +135,8 @@ class SyntheticSnareDrum {
         drum_amplitude_ *= (drum_amplitude_ > 0.03f || !(size & 1))
             ? drum_decay
             : 1.0f;
-        if (hold_counter_) {
-          --hold_counter_;
+        if (hold) {
+          --hold;
         } else {
           snare_amplitude_ *= snare_decay;
         }
@@ -149,31 +151,31 @@ class SyntheticSnareDrum {
       CONSTRAIN(reset_noise_amount, 0.0f, 1.0f);
       reset_noise_amount *= reset_noise_amount;
       reset_noise_amount *= fm_amount;
-      reset_noise += phase_[0] > 0.5f ? -1.0f : 1.0f;
-      reset_noise += phase_[1] > 0.5f ? -1.0f : 1.0f;
+      reset_noise += phase[0] > 0.5f ? -1.0f : 1.0f;
+      reset_noise += phase[1] > 0.5f ? -1.0f : 1.0f;
       reset_noise *= reset_noise_amount * 0.025f;
 
       float f = f0 * (1.0f + fm_amount * (4.0f * fm_));
-      phase_[0] += f;
-      phase_[1] += f * 1.47f;
+      phase[0] += f;
+      phase[1] = std::fma(f, 1.47f, phase[1]);
       if (reset_noise_amount > 0.1f) {
-        if (phase_[0] >= 1.0f + reset_noise) {
-          phase_[0] = 1.0f - phase_[0];
+        if (phase[0] >= 1.0f + reset_noise) {
+          phase[0] = 1.0f - phase[0];
         }
-        if (phase_[1] >= 1.0f + reset_noise) {
-          phase_[1] = 1.0f - phase_[1];
+        if (phase[1] >= 1.0f + reset_noise) {
+          phase[1] = 1.0f - phase[1];
         }
       } else {
-        if (phase_[0] >= 1.0f) {
-          phase_[0] -= 1.0f;
+        if (phase[0] >= 1.0f) {
+          phase[0] -= 1.0f;
         }
-        if (phase_[1] >= 1.0f) {
-          phase_[1] -= 1.0f;
+        if (phase[1] >= 1.0f) {
+          phase[1] -= 1.0f;
         }
       }
-      
-      float drum = std::fma(DistortedSine(phase_[0]), 0.60f, -0.1f);
-      drum = std::fma(DistortedSine(phase_[1]), 0.25f, drum);
+
+      float drum = std::fma(DistortedSine(phase[0]), 0.60f, -0.1f);
+      drum = std::fma(DistortedSine(phase[1]), 0.25f, drum);
       drum *= drum_amplitude_ * drum_level;
       drum = drum_lp_.Process<stmlib::FILTER_MODE_LOW_PASS>(drum);
       
@@ -188,6 +190,9 @@ class SyntheticSnareDrum {
       
       *out++ = snare + drum;  // It's a snare, it's a drum, it's a snare drum.
     }
+    phase_[0] = phase[0];
+    phase_[1] = phase[1];
+    hold_counter_ = hold;
     snare_lp_ = filter;
   }
 

@@ -136,27 +136,28 @@ class AnalogSnareDrum {
         accent * decay,
         size);
     
-    while (size--) {
+    int remaining = pulse_remaining_samples_;
+    float pulse = pulse_;
+    float filtered_pulse = pulse_lp_;
+    float noise_envelope = noise_envelope_;
+    for (; size != 0; --size) {
       // Q45 / Q46
-      float pulse = 0.0f;
-      if (pulse_remaining_samples_) {
-        --pulse_remaining_samples_;
-        pulse = pulse_remaining_samples_ ? pulse_height_ : pulse_height_ - 1.0f;
-        pulse_ = pulse;
+      if (remaining) {
+        --remaining;
+        pulse = remaining ? pulse_height_ : pulse_height_ - 1.0f;
       } else {
-        pulse_ *= 1.0f - 1.0f / kPulseDecayTime;
-        pulse = pulse_;
+        pulse *= 1.0f - 1.0f / kPulseDecayTime;
       }
-      
+
       float sustain_gain_value = sustain_gain.Next();
       
       // R189 / C57 / R190 + C58 / C59 / R197 / R196 / IC14
-      ONE_POLE(pulse_lp_, pulse, 0.75f);
+      ONE_POLE(filtered_pulse, pulse, 0.75f);
       
       float shell = 0.0f;
       for (int i = 0; i < kNumModes; ++i) {
         float excitation = i == 0
-            ? (pulse - pulse_lp_) + 0.006f * pulse
+            ? (pulse - filtered_pulse) + 0.006f * pulse
             : 0.026f * pulse;
         shell += gain[i] * (sustain
             ? oscillator_[i].Next(f[i]) * sustain_gain_value * 0.25f
@@ -168,8 +169,8 @@ class AnalogSnareDrum {
       // C56 / R194 / Q48 / C54 / R188 / D54
       float noise = 2.0f * stmlib::Random::GetFloat() - 1.0f;
       if (noise < 0.0f) noise = 0.0f;
-      noise_envelope_ *= noise_envelope_decay;
-      noise *= (sustain ? sustain_gain_value : noise_envelope_) * snappy * 2.0f;
+      noise_envelope *= noise_envelope_decay;
+      noise *= (sustain ? sustain_gain_value : noise_envelope) * snappy * 2.0f;
 
       // C66 / R201 / C67 / R202 / R203 / Q49
       noise = noise_filter_.Process<stmlib::FILTER_MODE_BAND_PASS>(noise);
@@ -177,6 +178,10 @@ class AnalogSnareDrum {
       // IC13
       *out++ = noise + shell * (1.0f - snappy);
     }
+    pulse_remaining_samples_ = remaining;
+    pulse_ = pulse;
+    pulse_lp_ = filtered_pulse;
+    noise_envelope_ = noise_envelope;
   }
 
  private:
