@@ -98,18 +98,6 @@ inline float Clamp(float x, float amount) {
   return x;
 }
 
-inline float WavetableEngine::ReadWave(
-    int x,
-    int y,
-    int z,
-    int phase_integral,
-    float phase_fractional) {
-  return InterpolateWaveHermite(
-      wave_map_[x + y * 8 + z * kNumWavesPerBank],
-      phase_integral,
-      phase_fractional);
-}
-
 void WavetableEngine::Render(
     const EngineParameters& parameters,
     float* out,
@@ -174,10 +162,6 @@ void WavetableEngine::Render(
     MAKE_INTEGRAL_FRACTIONAL(p);
     
     {
-      int x0 = x_integral;
-      int x1 = x_integral + 1;
-      int y0 = y_integral;
-      int y1 = y_integral + 1;
       int z0 = z_integral;
       int z1 = z_integral + 1;
       
@@ -188,22 +172,29 @@ void WavetableEngine::Render(
         z1 = 7 - z1;
       }
       
-      float x0y0z0 = ReadWave(x0, y0, z0, p_integral, p_fractional);
-      float x1y0z0 = ReadWave(x1, y0, z0, p_integral, p_fractional);
+      const int xy = x_integral + y_integral * 8;
+      const auto plane0 = wave_map_ + xy + z0 * kNumWavesPerBank;
+      const auto plane1 = wave_map_ + xy + z1 * kNumWavesPerBank;
+      const auto read_wave = [&](const int16_t* table) {
+        return InterpolateWaveHermite(table, p_integral, p_fractional);
+      };
+
+      float x0y0z0 = read_wave(plane0[0]);
+      float x1y0z0 = read_wave(plane0[1]);
       float xy0z0 = x0y0z0 + (x1y0z0 - x0y0z0) * x_fractional;
 
-      float x0y1z0 = ReadWave(x0, y1, z0, p_integral, p_fractional);
-      float x1y1z0 = ReadWave(x1, y1, z0, p_integral, p_fractional);
+      float x0y1z0 = read_wave(plane0[8]);
+      float x1y1z0 = read_wave(plane0[9]);
       float xy1z0 = x0y1z0 + (x1y1z0 - x0y1z0) * x_fractional;
 
       float xyz0 = xy0z0 + (xy1z0 - xy0z0) * y_fractional;
 
-      float x0y0z1 = ReadWave(x0, y0, z1, p_integral, p_fractional);
-      float x1y0z1 = ReadWave(x1, y0, z1, p_integral, p_fractional);
+      float x0y0z1 = read_wave(plane1[0]);
+      float x1y0z1 = read_wave(plane1[1]);
       float xy0z1 = x0y0z1 + (x1y0z1 - x0y0z1) * x_fractional;
 
-      float x0y1z1 = ReadWave(x0, y1, z1, p_integral, p_fractional);
-      float x1y1z1 = ReadWave(x1, y1, z1, p_integral, p_fractional);
+      float x0y1z1 = read_wave(plane1[8]);
+      float x1y1z1 = read_wave(plane1[9]);
       float xy1z1 = x0y1z1 + (x1y1z1 - x0y1z1) * x_fractional;
       
       float xyz1 = xy0z1 + (xy1z1 - xy0z1) * y_fractional;
