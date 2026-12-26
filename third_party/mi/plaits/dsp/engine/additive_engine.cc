@@ -78,7 +78,7 @@ void AdditiveEngine::UpdateAmplitudes(
     gain *= gain;
     gain *= gain;
     
-    int j = harmonic_indices[i];
+    const size_t j = harmonic_indices ? harmonic_indices[i] : i;
     
     // Warning about the following line: this is not a proper LP filter because
     // of the normalization. But in spite of its strange working, this line
@@ -94,8 +94,23 @@ void AdditiveEngine::UpdateAmplitudes(
 
   sum = 1.0f / sum;
 
-  for (size_t i = 0; i < num_harmonics; ++i) {
-    amplitudes[harmonic_indices[i]] *= sum;
+  if (harmonic_indices) {
+    for (size_t i = 0; i < num_harmonics; ++i) {
+      amplitudes[harmonic_indices[i]] *= sum;
+    }
+  } else {
+    // Consecutive harmonics need no mapping. Only normalization is
+    // independent; the smoothing and sum above must stay in order.
+    size_t i = 0;
+    for (; i + 3 < num_harmonics; i += 4) {
+      amplitudes[i] *= sum;
+      amplitudes[i + 1] *= sum;
+      amplitudes[i + 2] *= sum;
+      amplitudes[i + 3] *= sum;
+    }
+    for (; i < num_harmonics; ++i) {
+      amplitudes[i] *= sum;
+    }
   }
 }
 
@@ -104,11 +119,6 @@ inline float Bump(float x, float centroid, float slope) {
   float bump = 1.0f - d * slope;
   return bump + fabsf(bump);
 }
-
-const int integer_harmonics[24] = {
-  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-  16, 17, 18, 19, 20, 21, 22, 23
-};
 
 const int organ_harmonics[8] = {
   0, 1, 2, 3, 5, 7, 9, 11
@@ -132,7 +142,7 @@ void AdditiveEngine::Render(
       slope,
       bumps,
       &amplitudes_[0],
-      integer_harmonics,
+      nullptr,
       24);
   harmonic_oscillator_[0].Render<1>(f0, &amplitudes_[0], out, size);
   harmonic_oscillator_[1].Render<13>(f0, &amplitudes_[12], out, size);
