@@ -92,7 +92,7 @@ class ZOscillator {
     float formant_phase = formant_phase_;
     float next_sample = next_sample_;
     
-    while (size--) {
+    for (size_t remaining = size; remaining != 0; --remaining) {
       bool reset = false;
       float reset_time = 0.0f;
 

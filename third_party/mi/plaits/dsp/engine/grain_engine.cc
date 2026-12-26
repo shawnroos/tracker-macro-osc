@@ -27,6 +27,7 @@
 // Windowed sine segments.
 
 #include <algorithm>
+#include <cmath>
 
 #include "plaits/dsp/engine/grain_engine.h"
 
@@ -46,6 +47,14 @@ void GrainEngine::Init(BufferAllocator* allocator) {
 
 void GrainEngine::Reset() {
   
+}
+
+inline float GrainEngine::HighPass::Process(float input) {
+  // Match the packed OnePole: only round g * high before the last FMA.
+  const float numerator = std::fma(g, input, state);
+  const float high = std::fma(-gi, numerator, input);
+  state = std::fma(gi, numerator, g * high);
+  return high;
 }
 
 void GrainEngine::Render(
@@ -68,10 +77,12 @@ void GrainEngine::Render(
   
   grainlet_[0].Render(f0, f1, carrier_shape, carrier_bleed_fixed, out, size);
   grainlet_[1].Render(f0, f1 * ratio, carrier_shape, carrier_bleed_fixed, aux, size);
-  dc_blocker_[0].set_f<FREQUENCY_DIRTY>(0.3f * f0);
+  HighPass main = dc_blocker_[0];
+  main.SetFrequency(0.3f * f0);
   for (size_t i = 0; i < size; ++i) {
-    out[i] = dc_blocker_[0].Process<FILTER_MODE_HIGH_PASS>(out[i] + aux[i]);
+    out[i] = main.Process(out[i] + aux[i]);
   }
+  dc_blocker_[0] = main;
 
   const float cutoff = NoteToFrequency(root + 96.0f * parameters.timbre);
   z_oscillator_.Render(
@@ -82,8 +93,12 @@ void GrainEngine::Render(
       aux,
       size);
   
-  dc_blocker_[1].set_f<FREQUENCY_DIRTY>(0.3f * f0);
-  dc_blocker_[1].Process<FILTER_MODE_HIGH_PASS>(aux, size);
+  // Same cutoff, independent history.
+  HighPass secondary = {main.g, main.gi, dc_blocker_[1].state};
+  for (size_t i = 0; i < size; ++i) {
+    aux[i] = secondary.Process(aux[i]);
+  }
+  dc_blocker_[1] = secondary;
 }
 
 }  // namespace plaits

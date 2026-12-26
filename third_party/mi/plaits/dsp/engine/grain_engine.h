@@ -56,7 +56,26 @@ class GrainEngine : public Engine {
   GrainletOscillator grainlet_[2];
   // VOSIMOscillator vosim_oscillator_;
   ZOscillator z_oscillator_;
-  stmlib::OnePole dc_blocker_[2];
+  // Same coefficient and state layout as stmlib::OnePole.
+  struct HighPass {
+    float g;
+    float gi;
+    float state;
+
+    void SetFrequency(float frequency) {
+      g = stmlib::OnePole::tan<stmlib::FREQUENCY_DIRTY>(frequency);
+      gi = 1.0f / (1.0f + g);
+    }
+
+    void Init() {
+      SetFrequency(0.01f);
+      state = 0.0f;
+    }
+
+    float Process(float input);
+  };
+  static_assert(sizeof(HighPass) == sizeof(stmlib::OnePole), "OnePole layout");
+  HighPass dc_blocker_[2];
   
   float grain_balance_;
   
