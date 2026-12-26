@@ -34,6 +34,9 @@
 #define PLAITS_DSP_DRUMS_SYNTHETIC_SNARE_DRUM_H_
 
 #include <algorithm>
+#include <cmath>
+
+#include "stmlib/dsp/filter.h"
 
 #include "stmlib/dsp/dsp.h"
 #include "stmlib/dsp/parameter_interpolator.h"
@@ -59,14 +62,15 @@ class SyntheticSnareDrum {
 
     drum_lp_.Init();
     snare_hp_.Init();
-    snare_lp_.Init();
+    stmlib::Svf tuning;
+    tuning.Init();
+    snare_lp_.SetCoefficients(tuning);
+    snare_lp_.state_1 = snare_lp_.state_2 = 0.0f;
   }
   
-  template<bool inline_magnitude>
   inline float DistortedSine(float phase) {
     float triangle = (phase < 0.5f ? phase : 1.0f - phase) * 4.0f - 1.3f;
-    const float magnitude = inline_magnitude
-        ? __builtin_fabsf(triangle) : fabsf(triangle);
+    const float magnitude = __builtin_fabsf(triangle);
     return 2.0f * triangle / (1.0f + magnitude);
   }
   
@@ -99,8 +103,10 @@ class SyntheticSnareDrum {
     const float snare_f_max = std::min(35.0f * f0, 0.5f);
 
     snare_hp_.set_f<stmlib::FREQUENCY_FAST>(snare_f_min);
-    snare_lp_.set_f_q<stmlib::FREQUENCY_FAST>(snare_f_max,
-        0.5f + 2.0f * snappy);
+    stmlib::Svf tuning;
+    tuning.set_f_q<stmlib::FREQUENCY_FAST>(snare_f_max, 0.5f + 2.0f * snappy);
+    NoiseFilter filter = snare_lp_;
+    filter.SetCoefficients(tuning);
     drum_lp_.set_f<stmlib::FREQUENCY_FAST>(3.0f * f0);
     
     if (trigger) {
@@ -166,24 +172,50 @@ class SyntheticSnareDrum {
         }
       }
       
-      float drum = -0.1f;
-      // Keep the second call: inlining both lets the packed build
-      // reassociate the noise filter's gain with its input.
-      drum += DistortedSine<true>(phase_[0]) * 0.60f;
-      drum += DistortedSine<false>(phase_[1]) * 0.25f;
+      float drum = std::fma(DistortedSine(phase_[0]), 0.60f, -0.1f);
+      drum = std::fma(DistortedSine(phase_[1]), 0.25f, drum);
       drum *= drum_amplitude_ * drum_level;
       drum = drum_lp_.Process<stmlib::FILTER_MODE_LOW_PASS>(drum);
       
       float noise = stmlib::Random::GetFloat();
-      float snare = snare_lp_.Process<stmlib::FILTER_MODE_LOW_PASS>(noise);
+      float snare = filter.Process(noise);
       snare = snare_hp_.Process<stmlib::FILTER_MODE_HIGH_PASS>(snare);
-      snare = (snare + 0.1f) * (snare_amplitude_ + fm_) * snare_level;
+      // Round the enveloped noise before applying the level, then leave
+      // the final multiply-add to the drum low-pass output.
+      const volatile float enveloped = (snare + 0.1f) * (snare_amplitude_ + fm_);
+      const volatile float scaled = enveloped * snare_level;
+      snare = scaled;
       
       *out++ = snare + drum;  // It's a snare, it's a drum, it's a snare drum.
     }
+    snare_lp_ = filter;
   }
 
  private:
+  // Keep the packed low-pass rounding independent of the oscillator code.
+  struct NoiseFilter {
+    float g, r, h;
+    float state_1, state_2;
+
+    void SetCoefficients(const stmlib::Svf& tuning) {
+      g = tuning.g();
+      r = tuning.r();
+      h = tuning.h();
+    }
+
+    float Process(float input) {
+      const float error = std::fma(-g, state_1,
+          std::fma(-r, state_1, input - state_2));
+      const float scale = g * h;
+      const float bp = std::fma(scale, error, state_1);
+      state_1 = std::fma(scale, error, bp);
+      const float lp = std::fma(g, bp, state_2);
+      state_2 = std::fma(g, bp, lp);
+      return lp;
+    }
+  };
+  static_assert(sizeof(NoiseFilter) == sizeof(stmlib::Svf), "SVF layout");
+
   float phase_[2];
   float drum_amplitude_;
   float snare_amplitude_;
@@ -193,7 +225,7 @@ class SyntheticSnareDrum {
   
   stmlib::OnePole drum_lp_;
   stmlib::OnePole snare_hp_;
-  stmlib::Svf snare_lp_;
+  NoiseFilter snare_lp_;
   
   DISALLOW_COPY_AND_ASSIGN(SyntheticSnareDrum);
 };
