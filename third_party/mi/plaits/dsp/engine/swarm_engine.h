@@ -152,7 +152,7 @@ class AdditiveSawOscillator {
     float next_sample = next_sample_;
     float phase = phase_;
 
-    for (size_t remaining = size; remaining != 0; --remaining) {
+    const auto render_sample = [&]() {
       float this_sample = next_sample;
       next_sample = 0.0f;
 
@@ -160,7 +160,8 @@ class AdditiveSawOscillator {
 
       phase += frequency;
   
-      if (phase >= 1.0f) {
+      // Most samples stay in the current cycle.
+      if (__builtin_expect(phase >= 1.0f, 0)) {
         phase -= 1.0f;
         float t = phase / frequency;
         this_sample -= stmlib::ThisBlepSample(t);
@@ -169,6 +170,15 @@ class AdditiveSawOscillator {
 
       next_sample += phase;
       *out++ += (2.0f * this_sample - 1.0f) * gain.Next();
+    };
+    for (; size >= 4; size -= 4) {
+      render_sample();
+      render_sample();
+      render_sample();
+      render_sample();
+    }
+    for (; size != 0; --size) {
+      render_sample();
     }
     phase_ = phase;
     next_sample_ = next_sample;

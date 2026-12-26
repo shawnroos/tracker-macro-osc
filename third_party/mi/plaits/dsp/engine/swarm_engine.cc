@@ -65,8 +65,13 @@ void SwarmEngine::Render(
   const bool burst_mode = !(parameters.trigger & TRIGGER_UNPATCHED);
   const bool start_burst = parameters.trigger & TRIGGER_RISING_EDGE;
 
-  fill(&out[0], &out[size], 0.0f);
-  fill(&aux[0], &aux[size], 0.0f);
+  if (size == kBlockSize) {
+    fill_n(out, kBlockSize, 0.0f);
+    fill_n(aux, kBlockSize, 0.0f);
+  } else {
+    fill_n(out, size, 0.0f);
+    fill_n(aux, size, 0.0f);
+  }
   
   for (int i = 0; i < kNumSwarmVoices; ++i) {
     swarm_voice_[i].Render(
