@@ -5,7 +5,8 @@ for the next four changes, [the third pass](trash-models-round-3.md)
 for Formant and String Machine, [the fourth pass](trash-models-round-4.md)
 for four more models, and [the fifth pass](trash-models-round-5.md)
 for six-operator FM and String Machine peaks. [The sixth pass](trash-models-round-6.md)
-covers five further changes, the new peak cases and cumulative results.
+covers five further changes. [The seventh pass](trash-models-round-7.md)
+covers Additive, Inharm String, Bass Drum, Hi-Hat and the cumulative results.
 
 The four retained changes reduced work on **20 of 72 presets**. The other 52
 were unchanged. Of 10,648 measured blocks, 2,261 used fewer instructions,
