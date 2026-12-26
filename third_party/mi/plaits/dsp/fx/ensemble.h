@@ -53,7 +53,8 @@ class Ensemble {
   }
   
   void Reset() {
-    engine_.Clear();
+    // Clear all 1024 samples, with one loop check per group.
+    engine_.Clear<16>();
   }
   
   void Process(float* left, float* right, size_t size) {
