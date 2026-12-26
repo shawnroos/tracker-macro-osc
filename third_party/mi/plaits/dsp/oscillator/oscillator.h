@@ -112,11 +112,16 @@ class Oscillator {
     stmlib::ParameterInterpolator fm(&frequency_, frequency, size);
     stmlib::ParameterInterpolator pwm(&pw_, pw, size);
   
-    // Only the Waveshaper ramps carry phase and edge state locally.
     const bool ramp = shape == OSCILLATOR_SHAPE_SLOPE ||
                       shape == OSCILLATOR_SHAPE_TRIANGLE;
-    float phase = phase_;
-    bool high = high_;
+    // Keep both hi-hat oscillators and the Waveshaper ramps local.
+    // Speech still uses the original impulse-train state directly.
+    const bool local = ramp || shape == OSCILLATOR_SHAPE_SQUARE ||
+                       shape == OSCILLATOR_SHAPE_SAW;
+    float block_phase = phase_;
+    bool block_high = high_;
+    float& phase = local ? block_phase : phase_;
+    bool& high = local ? block_high : high_;
     float next_sample = next_sample_;
   
     while (size--) {
@@ -137,21 +142,21 @@ class Oscillator {
       if (has_external_fm) {
         CONSTRAIN(pw, fabsf(frequency) * 2.0f, 1.0f - 2.0f * fabsf(frequency))
       }
-      if (!ramp) phase_ += frequency;
+      if (!ramp) phase += frequency;
       
       if (shape <= OSCILLATOR_SHAPE_SAW) {
-        if (phase_ >= 1.0f) {
-          phase_ -= 1.0f;
-          float t = phase_ / frequency;
+        if (phase >= 1.0f) {
+          phase -= 1.0f;
+          float t = phase / frequency;
           this_sample -= stmlib::ThisBlepSample(t);
           next_sample -= stmlib::NextBlepSample(t);
-        } else if (through_zero_fm && phase_ < 0.0f) {
-          float t = phase_ / frequency;
-          phase_ += 1.0f;
+        } else if (through_zero_fm && phase < 0.0f) {
+          float t = phase / frequency;
+          phase += 1.0f;
           this_sample += stmlib::ThisBlepSample(t);
           next_sample += stmlib::NextBlepSample(t);
         }
-        next_sample += phase_;
+        next_sample += phase;
 
         if (shape == OSCILLATOR_SHAPE_SAW) {
           *out++ = 2.0f * this_sample - 1.0f;
@@ -198,30 +203,30 @@ class Oscillator {
           : 1.0f - (phase - pw) * slope_down;
         *out++ = 2.0f * this_sample - 1.0f;
       } else {
-        if (high_ ^ (phase_ >= pw)) {
-          float t = (phase_ - pw) / frequency;
+        if (high ^ (phase >= pw)) {
+          float t = (phase - pw) / frequency;
           float discontinuity = 1.0f;
           if (through_zero_fm && frequency < 0.0f) {
             discontinuity = -discontinuity;
           }
           this_sample += stmlib::ThisBlepSample(t) * discontinuity;
           next_sample += stmlib::NextBlepSample(t) * discontinuity;
-          high_ = phase_ >= pw;
+          high = phase >= pw;
         }
-        if (phase_ >= 1.0f) {
-          phase_ -= 1.0f;
-          float t = phase_ / frequency;
+        if (phase >= 1.0f) {
+          phase -= 1.0f;
+          float t = phase / frequency;
           this_sample -= stmlib::ThisBlepSample(t);
           next_sample -= stmlib::NextBlepSample(t);
-          high_ = false;
-        } else if (through_zero_fm && phase_ < 0.0f) {
-          float t = phase_ / frequency;
-          phase_ += 1.0f;
+          high = false;
+        } else if (through_zero_fm && phase < 0.0f) {
+          float t = phase / frequency;
+          phase += 1.0f;
           this_sample += stmlib::ThisBlepSample(t);
           next_sample += stmlib::NextBlepSample(t);
-          high_ = true;
+          high = true;
         }
-        next_sample += phase_ < pw ? 0.0f : 1.0f;
+        next_sample += phase < pw ? 0.0f : 1.0f;
         
         if (shape == OSCILLATOR_SHAPE_SQUARE_TRIANGLE) {
           const float integrator_coefficient = frequency * 0.0625f;
@@ -244,7 +249,7 @@ class Oscillator {
         }
       }
     }
-    if (ramp) {
+    if (local) {
       phase_ = phase;
       high_ = high;
     }
