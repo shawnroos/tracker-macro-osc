@@ -77,7 +77,19 @@ class String {
   DelayLine<float, kDelayLineSize> string_;
   DelayLine<float, kDelayLineSize / 4> stretch_;
   
-  stmlib::Svf iir_damping_filter_;
+  struct DampingFilter {
+    float g, r, h;
+    float state_1, state_2;
+
+    void SetCoefficients(const stmlib::Svf& tuning) {
+      g = tuning.g();
+      r = tuning.r();
+      h = tuning.h();
+    }
+    float Process(float input);
+  };
+  static_assert(sizeof(DampingFilter) == sizeof(stmlib::Svf), "SVF layout");
+  DampingFilter iir_damping_filter_;
   stmlib::DCBlocker dc_blocker_;
   
   float delay_;

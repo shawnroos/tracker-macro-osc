@@ -54,7 +54,10 @@ void String::Reset() {
   // Clear both lines in full before the first sample, eight words at a time.
   string_.Reset<8>();
   stretch_.Reset<8>();
-  iir_damping_filter_.Init();
+  Svf tuning;
+  tuning.Init();
+  iir_damping_filter_.SetCoefficients(tuning);
+  iir_damping_filter_.state_1 = iir_damping_filter_.state_2 = 0.0f;
   dc_blocker_.Init(1.0f - 20.0f / kSampleRate);
   dispersion_noise_ = 0.0f;
   curved_bridge_ = 0.0f;
@@ -77,6 +80,17 @@ void String::Process(
     ProcessInternal<STRING_NON_LINEARITY_DISPERSION>(
         f0, non_linearity_amount, brightness, damping, in, out, size);
   }
+}
+
+inline float String::DampingFilter::Process(float input) {
+  // Both packed string modes round the feedback sum and g*h first.
+  const float error = input - std::fma(g + r, state_1, state_2);
+  const float scale = g * h;
+  const float bp = std::fma(scale, error, state_1);
+  state_1 = std::fma(scale, error, bp);
+  const float lp = std::fma(g, bp, state_2);
+  state_2 = std::fma(g, bp, lp);
+  return lp;
 }
 
 template<StringNonLinearity non_linearity>
@@ -116,7 +130,10 @@ void String::ProcessInternal(
     damping_cutoff += to_infinite * (128.0f - damping_cutoff);
   }
   
-  iir_damping_filter_.set_f_q<FREQUENCY_FAST>(damping_f, 0.5f);
+  Svf tuning;
+  tuning.set_f_q<FREQUENCY_FAST>(damping_f, 0.5f);
+  DampingFilter filter = iir_damping_filter_;
+  filter.SetCoefficients(tuning);
   
   float damping_compensation = Interpolate(lut_svf_shift, damping_cutoff, 1.0f);
   
@@ -185,7 +202,7 @@ void String::ProcessInternal(
       CONSTRAIN(s, -20.0f, +20.0f);
       
       dc_blocker.Process(&s, 1);
-      s = iir_damping_filter_.Process<FILTER_MODE_LOW_PASS>(s);
+      s = filter.Process(s);
       string_.Write(s);
 
       previous = current;
@@ -194,6 +211,7 @@ void String::ProcessInternal(
     *out++ += Crossfade(previous, current, src_phase);
     in++;
   }
+  iir_damping_filter_ = filter;
   dc_blocker_ = dc_blocker;
   history = feedback;
   src_phase_ = src_phase;
