@@ -125,8 +125,15 @@ void ChordEngine::Render(
       ratios,
       note_amplitudes);
   
-  fill(&out[0], &out[size], 0.0f);
-  fill(&aux[0], &aux[size], 0.0f);
+  // A known length lets the Tracker build clear both mixes with
+  // straight stores instead of two per-sample loops.
+  if (size == kBlockSize) {
+    fill_n(out, kBlockSize, 0.0f);
+    fill_n(aux, kBlockSize, 0.0f);
+  } else {
+    fill_n(out, size, 0.0f);
+    fill_n(aux, size, 0.0f);
+  }
   
   const float f0 = NoteToFrequency(parameters.note) * 0.998f;
   const float waveform = max((morph_lp_ - 0.535f) * 2.15f, 0.0f);

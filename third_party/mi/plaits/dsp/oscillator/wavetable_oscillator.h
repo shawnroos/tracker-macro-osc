@@ -137,7 +137,7 @@ class WavetableOscillator {
     Differentiator differentiator = differentiator_;
     while (size--) {
       const float f0 = frequency_modulation.Next();
-      const float cutoff = std::min(float(wavetable_size) * f0, 1.0f);
+      const float cutoff = __builtin_fminf(float(wavetable_size) * f0, 1.0f);
       const float scale = approximate_scale ? 1.0f : 1.0f / (f0 * 131072.0f);
       
       phase += f0;
