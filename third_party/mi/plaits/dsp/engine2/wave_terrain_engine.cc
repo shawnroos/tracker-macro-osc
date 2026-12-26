@@ -209,6 +209,7 @@ void WaveTerrainEngine::Render(
   size_t ij = 0;
   for (size_t i = 0; i < size; ++i) {
     const float x_offset = offset.Next();
+    const float width = 1.0f - __builtin_fabsf(x_offset);
     
     const float z = terrain.Next();
     MAKE_INTEGRAL_FRACTIONAL(z);
@@ -217,7 +218,7 @@ void WaveTerrainEngine::Render(
     float aux_s = 0.0f;
     
     for (size_t j = 0; j < kOversampling; ++j) {
-      const float x = path_x[ij] * (1.0f - fabsf(x_offset)) + x_offset;
+      const float x = path_x[ij] * width + x_offset;
       const float y = path_y[ij];
       ++ij;
       
