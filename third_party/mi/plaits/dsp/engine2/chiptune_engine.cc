@@ -118,11 +118,21 @@ void ChiptuneEngine::Render(
     
     float envelope = envelope_state_;
     float aux_amount = aux_envelope_amount_;
-    for (size_t i = 0; i < size; ++i) {
+    const auto apply = [&](size_t i) {
       ONE_POLE(aux_amount, aux_envelope_amount, 0.01f);
       envelope *= decay;
       out[i] *= envelope;
       aux[i] *= 1.0f + aux_amount * (envelope - 1.0f);
+    };
+    if (size == kBlockSize && kBlockSize == 12) {
+      for (size_t i = 0; i < 12; i += 4) {
+        apply(i);
+        apply(i + 1);
+        apply(i + 2);
+        apply(i + 3);
+      }
+    } else {
+      for (size_t i = 0; i < size; ++i) apply(i);
     }
     envelope_state_ = envelope;
     aux_envelope_amount_ = aux_amount;

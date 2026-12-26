@@ -76,6 +76,7 @@ class SuperSquareOscillator {
         &master_frequency_, master_frequency, size);
     stmlib::ParameterInterpolator fm(&slave_frequency_, frequency, size);
 
+    float master_phase = master_phase_;
     float next_sample = next_sample_;
     
     for (size_t remaining = size; remaining != 0; --remaining) {
@@ -89,10 +90,10 @@ class SuperSquareOscillator {
       const float master_frequency = master_fm.Next();
       const float slave_frequency = fm.Next();
 
-      master_phase_ += master_frequency;
-      if (master_phase_ >= 1.0f) {
-        master_phase_ -= 1.0f;
-        reset_time = master_phase_ / master_frequency;
+      master_phase += master_frequency;
+      if (master_phase >= 1.0f) {
+        master_phase -= 1.0f;
+        reset_time = master_phase / master_frequency;
       
         float slave_phase_at_reset = slave_phase_ + \
             (1.0f - reset_time) * slave_frequency;
@@ -142,6 +143,7 @@ class SuperSquareOscillator {
       *out++ = 2.0f * this_sample - 1.0f;
     }
     
+    master_phase_ = master_phase;
     next_sample_ = next_sample;
   }
 
