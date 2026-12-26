@@ -92,6 +92,7 @@ void FMEngine::Render(
   
   Downsampler carrier_downsampler(&carrier_fir_);
   Downsampler sub_downsampler(&sub_fir_);
+  float previous_sample = previous_sample_;
   
   while (size--) {
     const float max_uint32 = 4294967296.0f;
@@ -104,15 +105,15 @@ void FMEngine::Render(
 
     for (size_t j = 0; j < kOversampling; ++j) {
       modulator_phase_ += static_cast<uint32_t>(max_uint32 * \
-           _modulator_frequency * (1.0f + previous_sample_ * phase_feedback));
+           _modulator_frequency * (1.0f + previous_sample * phase_feedback));
       carrier_phase_ += carrier_increment;
       sub_phase_ += carrier_increment >> 1;
       float modulator_fb = feedback > 0.0f ? 0.25f * feedback * feedback : 0.0f;
       float modulator = SinePM(
-          modulator_phase_, modulator_fb * previous_sample_);
+          modulator_phase_, modulator_fb * previous_sample);
       float carrier = SinePM(carrier_phase_, amount * modulator);
       float sub = SinePM(sub_phase_, amount * carrier * 0.25f);
-      ONE_POLE(previous_sample_, carrier, 0.05f);
+      ONE_POLE(previous_sample, carrier, 0.05f);
       carrier_downsampler.Accumulate(j, carrier);
       sub_downsampler.Accumulate(j, sub);
     }
@@ -120,6 +121,7 @@ void FMEngine::Render(
     *out++ = carrier_downsampler.Read();
     *aux++ = sub_downsampler.Read();
   }
+  previous_sample_ = previous_sample;
 }
 
 }  // namespace plaits
