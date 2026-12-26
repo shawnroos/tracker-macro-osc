@@ -29,6 +29,8 @@
 #ifndef PLAITS_DSP_FX_ENSEMBLE_H_
 #define PLAITS_DSP_FX_ENSEMBLE_H_
 
+#include <cmath>
+
 #include "stmlib/stmlib.h"
 
 #include "stmlib/dsp/dsp.h"
@@ -91,9 +93,11 @@ class Ensemble {
       
       // Max deviation: 176
       
-      float mod_1 = slow_0 * a + fast_0 * b;
-      float mod_2 = slow_120 * a + fast_120 * b;
-      float mod_3 = slow_240 * a + fast_240 * b;
+      // Round the fast component before the fused slow contribution.
+      // Add the 192-sample bias only after the modulation is complete.
+      const float mod_1 = std::fma(slow_0, a, fast_0 * b);
+      const float mod_2 = std::fma(slow_120, a, fast_120 * b);
+      const float mod_3 = std::fma(slow_240, a, fast_240 * b);
     
       float wet = 0.0f;
     

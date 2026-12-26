@@ -231,10 +231,17 @@ class FxEngine {
     inline void Interpolate(D& d, float offset, float scale) {
       STATIC_ASSERT(D::base + D::length <= size, delay_memory_full);
       MAKE_INTEGRAL_FRACTIONAL(offset);
-      float a = DataType<format>::Decompress(
-          buffer_[(write_ptr_ + offset_integral + D::base) & MASK]);
-      float b = DataType<format>::Decompress(
-          buffer_[(write_ptr_ + offset_integral + D::base + 1) & MASK]);
+      // For the ensemble, the other channel is exactly half a ring
+      // away. Reuse each wrapped sample index by toggling the top bit.
+      const auto index = [](int32_t i) {
+        if (D::base == size / 2 && (size & MASK) == 0) {
+          return (i & MASK) ^ D::base;
+        }
+        return (i + D::base) & MASK;
+      };
+      const int32_t first = write_ptr_ + offset_integral;
+      float a = DataType<format>::Decompress(buffer_[index(first)]);
+      float b = DataType<format>::Decompress(buffer_[index(first + 1)]);
       float x = a + (b - a) * offset_fractional;
       previous_read_ = x;
       accumulator_ += x * scale;
@@ -270,8 +277,9 @@ class FxEngine {
   }
   
   inline void Start(Context* c) {
-    --write_ptr_;
-    if (write_ptr_ < 0) {
+    if (format == FORMAT_32_BIT && (size & MASK) == 0) {
+      write_ptr_ = (write_ptr_ - 1) & MASK;
+    } else if (--write_ptr_ < 0) {
       write_ptr_ += size;
     }
     c->accumulator_ = 0.0f;
