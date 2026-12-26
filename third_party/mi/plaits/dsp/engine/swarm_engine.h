@@ -152,7 +152,7 @@ class AdditiveSawOscillator {
     float next_sample = next_sample_;
     float phase = phase_;
 
-    while (size--) {
+    for (size_t remaining = size; remaining != 0; --remaining) {
       float this_sample = next_sample;
       next_sample = 0.0f;
 
