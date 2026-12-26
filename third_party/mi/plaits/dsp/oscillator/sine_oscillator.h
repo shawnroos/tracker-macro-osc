@@ -220,7 +220,7 @@ class FastSineOscillator {
       y *= scale;
     }
     
-    while (size--) {
+    const auto render_sample = [&]() {
       const float e = epsilon.Next();
       x += e * y;
       y -= e * x;
@@ -233,6 +233,20 @@ class FastSineOscillator {
         *out++ = x * amplitude;
         *out_2++ = y * amplitude;
       }
+    };
+
+    // Swarm adds eight sine voices. Keep the recurrence in sample order.
+    if (mode == ADDITIVE) {
+      while (size >= 4) {
+        render_sample();
+        render_sample();
+        render_sample();
+        render_sample();
+        size -= 4;
+      }
+    }
+    while (size--) {
+      render_sample();
     }
     x_ = x;
     y_ = y;
