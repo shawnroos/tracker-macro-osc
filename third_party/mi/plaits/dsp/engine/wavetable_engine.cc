@@ -135,11 +135,12 @@ void WavetableEngine::Render(
 
   ParameterInterpolator f0_modulation(&previous_f0_, f0, size);
   
-  while (size--) {
+  float phase = phase_;
+  for (; size != 0; --size) {
     const float f0 = f0_modulation.Next();
     
     const float gain = (1.0f / (f0 * 131072.0f)) * (0.95f - f0);
-    const float cutoff = min(kTableSizeF * f0, 1.0f);
+    const float cutoff = __builtin_fminf(kTableSizeF * f0, 1.0f);
     
     ONE_POLE(x_lp_, x_modulation.Next(), lp_coefficient);
     ONE_POLE(y_lp_, y_modulation.Next(), lp_coefficient);
@@ -153,12 +154,12 @@ void WavetableEngine::Render(
     MAKE_INTEGRAL_FRACTIONAL(y);
     MAKE_INTEGRAL_FRACTIONAL(z);
 
-    phase_ += f0;
-    if (phase_ >= 1.0f) {
-      phase_ -= 1.0f;
+    phase += f0;
+    if (phase >= 1.0f) {
+      phase -= 1.0f;
     }
-    
-    const float p = phase_ * kTableSizeF;
+
+    const float p = phase * kTableSizeF;
     MAKE_INTEGRAL_FRACTIONAL(p);
     
     {
@@ -205,6 +206,7 @@ void WavetableEngine::Render(
       *aux++ = static_cast<float>(static_cast<int>(mix * 32.0f)) / 32.0f;
     }
   }
+  phase_ = phase;
 }
 
 }  // namespace plaits
