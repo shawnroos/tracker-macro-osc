@@ -97,12 +97,12 @@ void RenderOperators(
   
   const float fb_scale = fb_amount ? float(1 << fb_amount) / 512.0f : 0.0f;
 
-  while (size--) {
+  for (size_t sample = 0; sample < size; ++sample) {
     float pm = 0.0f;
     if (modulation_source >= Operator::MODULATION_SOURCE_FEEDBACK) {
       pm = (previous_0 + previous_1) * fb_scale;
     } else if (modulation_source == Operator::MODULATION_SOURCE_EXTERNAL) {
-      pm = *modulation++;
+      pm = modulation[sample];
     }
     for (int i = 0; i < n; ++i) {
       phase[i] += frequency[i];
@@ -114,9 +114,9 @@ void RenderOperators(
       }
     }
     if (additive) {
-      *out++ += pm;
+      out[sample] += pm;
     } else {
-      *out++ = pm;
+      out[sample] = pm;
     }
   }
   
