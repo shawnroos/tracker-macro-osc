@@ -176,9 +176,9 @@ void String::ProcessInternal(
       }
       
       if (non_linearity == STRING_NON_LINEARITY_CURVED_BRIDGE) {
-        float value = fabsf(s) - 0.025f;
+        float value = __builtin_fabsf(s) - 0.025f;
         float sign = s > 0.0f ? 1.0f : -1.5f;
-        feedback = (fabsf(value) + value) * sign;
+        feedback = (__builtin_fabsf(value) + value) * sign;
       }
     
       s += *in;
