@@ -32,9 +32,22 @@
 #include "stmlib/dsp/filter.h"
 #include "stmlib/utils/buffer_allocator.h"
 
+#include <algorithm>
+
+#include "plaits/dsp/dsp.h"
 #include "plaits/dsp/physical_modelling/string.h"
 
 namespace plaits {
+
+// Give the compiler the fixed Tracker buffer length for full clears.
+// Noise bursts can end partway through a block; their tails stay separate.
+inline void ClearStringBlock(float* buffer, size_t size) {
+  if (size == kBlockSize) {
+    std::fill_n(buffer, kBlockSize, 0.0f);
+  } else {
+    std::fill_n(buffer, size, 0.0f);
+  }
+}
 
 class StringVoice {
  public:

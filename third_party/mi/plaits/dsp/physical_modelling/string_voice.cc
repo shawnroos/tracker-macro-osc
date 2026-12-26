@@ -96,7 +96,7 @@ void StringVoice::Render(
       *start++ = 0.0f;
     }
   } else {
-    fill(&temp[0], &temp[size], 0.0f);
+    ClearStringBlock(temp, size);
   }
   
   excitation_filter_.Process<FILTER_MODE_LOW_PASS>(temp, temp, size);

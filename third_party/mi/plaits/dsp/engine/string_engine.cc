@@ -69,8 +69,8 @@ void StringEngine::Render(
   f0_[active_string_] = f0;
   f0_delay_.Write(f0);
   
-  fill(&out[0], &out[size], 0.0f);
-  fill(&aux[0], &aux[size], 0.0f);
+  ClearStringBlock(out, size);
+  ClearStringBlock(aux, size);
   
   for (int i = 0; i < kNumStrings; ++i) {
     voice_[i].Render(
