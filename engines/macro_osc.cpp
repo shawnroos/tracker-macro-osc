@@ -435,20 +435,20 @@ class MacroOscVoice : public sdk::CustomSynthVoice<MacroOscVoice, Id>
 
         metadata.initDefaultMacros = [](auto& macros)
         {
-            auto macro = [&](int slot, Id target)
+            auto macro = [&](int slot, Id target, const char* name)
             {
                 macros[slot] = Patch::Metadata::Macro{
-                    .displayName = spec(target).name,
+                    .displayName = name,
                     .modifiers = { { *target, 1.0f } },
                     .bipolar = true,
                 };
             };
-            macro(0, Id::kHarmonics);
-            macro(1, Id::kTimbre);
-            macro(2, Id::kMorph);
-            macro(3, Id::kTail);
-            macro(4, Id::kBrightness);
-            macro(5, Id::kHitTimbre);
+            macro(0, Id::kHarmonics, "Harmonics");
+            macro(1, Id::kTimbre, "Timbre");
+            macro(2, Id::kMorph, "Morph");
+            macro(3, Id::kTail, "Tail");
+            macro(4, Id::kBrightness, "Bright");
+            macro(5, Id::kHitTimbre, "Hit Tone");
             macros[*Patch::SystemMacroId::kVelocity].modifiers = { { *Id::kVolume, 1.0f } };
         };
         metadata.outputChannels = Patch::Metadata::OutputChannels::kStereo;

@@ -119,18 +119,18 @@ enum class OutputMode : int
 
 // Model menu: the 16 classic models first, then the 8 newer ones.
 inline constexpr std::array<const char*, 24> kModelNames = {
-    "Virtual Analog", "Waveshaper",    "2-Op FM",        "Formant",    "Additive",
-    "Wavetable",      "Chords",        "Speech",         "Swarm",      "Filtered Noise",
-    "Particle",       "Inharm String", "Modal",          "Bass Drum",  "Snare Drum",
-    "Hi-Hat",         "VA + Filter",   "Phase Dist",     "6-Op FM 1",  "6-Op FM 2",
-    "6-Op FM 3",      "Wave Terrain",  "String Machine", "Chiptune",
+    "Analog", "Shaper", "2-Op FM", "Formant", "Additive",
+    "WavTbl", "Chords", "Speech", "Swarm", "FltNoise",
+    "Particle", "Inh Str", "Modal", "Kick", "Snare",
+    "Hi-Hat", "VA + Flt", "PhaseDst", "6op FM 1", "6op FM 2",
+    "6op FM 3", "Terrain", "Strings", "Chiptune",
 };
 inline constexpr int kSpeech = 7, kChiptune = 23; // menu indices, not Plaits engine IDs
 // Plaits registers the 8 newer engines first.
 constexpr int plaitsEngineForModel(int menuIndex) { return (menuIndex + 8) % 24; }
 
 inline constexpr std::array<const char*, 4> kOutputNames = { "Main", "Aux", "Mix", "Main/Aux" };
-inline constexpr std::array<const char*, 2> kAmpModeNames = { "Follow Env 1", "Pluck" };
+inline constexpr std::array<const char*, 2> kAmpModeNames = { "Env 1", "Pluck" };
 inline constexpr std::array<const char*, 2> kPolarityNames = { "Uni", "Bi" };
 inline constexpr std::array<const char*, 2> kRetrigNames = { "Free", "Note" };
 
@@ -146,9 +146,9 @@ struct SectionTitle
     const char* shortName;
 };
 inline constexpr std::array<SectionTitle, static_cast<int>(Section::kCount)> kSectionTitles = { {
-    { "Model", "Model" }, { "Harmonics", "Harm" }, { "Timbre", "Timbre" }, { "Morph", "Morph" },
-    { "Pitch", "Pitch" }, { "Amplifier", "Amp" }, { "ENVs", "ENVs" }, { "Low frequency", "LFOs" },
-    { "Voice", "Voice" },
+    { "Model", "Model" }, { "Harmonics", "Harm" }, { "Timbre", "Timb" }, { "Morph", "Morph" },
+    { "Pitch", "Pitch" }, { "Amplifier", "Amp" }, { "Env 1 / Env 2", "Env" }, { "Lfo 1 / Lfo 2", "Lfo" },
+    { "Voice", "V" },
 } };
 
 enum class Fmt : uint8_t
@@ -216,10 +216,10 @@ constexpr ParamSpec warp(const char* name, Section s) { return { name, s, 0.0f, 
 // Negative codes are generated shapes. Non-negative codes index the existing WT bank.
 enum class Wave : int { kSine = -6, kTriangle, kSawUp, kSawDown, kSquare, kRandom };
 inline constexpr std::array<const char*, 25> kEnvWaves = {
-    "ADSR", "AD", "AR", "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Sample & Hold",
-    "WT Decay", "WT Hump & Bell", "WT Bounce", "WT Pulses", "WT Skew Triangle", "WT Damped", "WT Chirp", "WT Steps",
-    "User 001-016", "User 017-032", "User 033-048", "User 049-064",
-    "User 065-080", "User 081-096", "User 097-112", "User 113-128",
+    "ADSR", "AD", "AR", "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "S&H",
+    "Decay", "HumpBell", "Bounce", "Pulses", "Skew Tri", "Damped", "Chirp", "Steps",
+    "U001-016", "U017-032", "U033-048", "U049-064",
+    "U065-080", "U081-096", "U097-112", "U113-128",
 };
 enum class EnvType : int { kAdsr, kAd, kAr, kWave };
 constexpr int kStageShapes = static_cast<int>(EnvType::kWave);
@@ -269,7 +269,7 @@ EnvelopeMode envelopeMode(bool second, Select select)
 }
 inline constexpr std::array<const char*, 2> kLoopNames = { "Off", "On" };
 inline constexpr auto kSyncLabels = [] {
-    std::array<const char*, tracker_wt::kRateCount + 5> a{ "Free", "512 steps", "384 steps", "256 steps", "192 steps" };
+    std::array<const char*, tracker_wt::kRateCount + 5> a{ "Free", "512", "384", "256", "192" };
     std::copy_n(tracker_wt::kRateLabels, tracker_wt::kRateCount, a.begin() + 5);
     return a;
 }();
@@ -285,10 +285,10 @@ using S = Section;
 using CC = sdk::MidiCCs;
 
 inline constexpr std::array<ParamSpec, kNumParams> kRows = { {
-    choice("Model", S::kModel, kModelNames).cc(CC::kOscParam0),
+    choice("Type", S::kModel, kModelNames).cc(CC::kOscParam0),
     percent("Harmonics", S::kHarm, 0.5f).cc(CC::kOscParam0, 1),
     percent("Timbre", S::kTimbre, 0.5f).cc(CC::kOscParam0, 2),
-    percent("Morph", S::kMorph, 0.5f).cc(CC::kOscParam0, 3),
+    percent("Amount", S::kMorph, 0.5f).cc(CC::kOscParam0, 3),
     ParamSpec{ "Tune", S::kPitch, 0.0f, -24.0f, 24.0f, Fmt::kSemitones }.cc(CC::kOscParam0, 9),
     ParamSpec{ "Fine", S::kPitch, 0.0f, -100.0f, 100.0f, Fmt::kCents }.cc(CC::kOscParam0, 10),
 
@@ -299,64 +299,64 @@ inline constexpr std::array<ParamSpec, kNumParams> kRows = { {
     percent("Tail", S::kAmp, 0.5f).cc(CC::kOscParam0, 7),
     percent("Brightness", S::kAmp, 0.5f).cc(CC::kOscParam0, 8),
 
-    percent("Hit > Pitch", S::kPitch, 0.0f, -1.0f, 1.0f).cc(CC::kOscParam0, 4),
-    percent("Hit > Timbre", S::kTimbre, 0.0f, -1.0f, 1.0f).cc(CC::kOscParam0, 5),
-    percent("Hit > Morph", S::kMorph, 0.0f, -1.0f, 1.0f).cc(CC::kOscParam0, 6),
+    percent("Hit", S::kPitch, 0.0f, -1.0f, 1.0f).cc(CC::kOscParam0, 4),
+    percent("Hit", S::kTimbre, 0.0f, -1.0f, 1.0f).cc(CC::kOscParam0, 5),
+    percent("Hit", S::kMorph, 0.0f, -1.0f, 1.0f).cc(CC::kOscParam0, 6),
 
-    choice("Env 1 Wave", S::kEnvs, kEnvWaves),
-    frame("Env 1 Frame", S::kEnvs),
-    choice("Env 1 Loop", S::kEnvs, kLoopNames),
-    choice("Env 1 Rate", S::kEnvs, kSyncLabels),
-    seconds("Env 1 Attack", S::kEnvs, 0.005f, 0.0f, 5.0f).cc(CC::kAmpEnvAttack),
-    seconds("Env 1 Decay", S::kEnvs, 0.3f, 0.01f, 5.0f).cc(CC::kAmpEnvDecay),
-    percent("Env 1 Sustain", S::kEnvs, 0.8f).cc(CC::kAmpEnvSustain),
-    seconds("Env 1 Release", S::kEnvs, 0.3f, 0.01f, 5.0f).cc(CC::kAmpEnvRelease),
-    seconds("Env 1 Duration", S::kEnvs, 1.0f, 0.01f, 20.0f),
-    ParamSpec{ "Env 1 Hold", S::kEnvs, 0.0f, 0.0f, 99.0f, Fmt::kSustainPoint },
-    warp("Env 1 Warp X", S::kEnvs),
-    warp("Env 1 Warp Y", S::kEnvs),
+    choice("1 Wave", S::kEnvs, kEnvWaves),
+    frame("1 Frame", S::kEnvs),
+    choice("1 Loop", S::kEnvs, kLoopNames),
+    choice("1 Sync (steps)", S::kEnvs, kSyncLabels),
+    seconds("1 Attack", S::kEnvs, 0.005f, 0.0f, 5.0f).cc(CC::kAmpEnvAttack),
+    seconds("1 Decay", S::kEnvs, 0.3f, 0.01f, 5.0f).cc(CC::kAmpEnvDecay),
+    percent("1 Sustain", S::kEnvs, 0.8f).cc(CC::kAmpEnvSustain),
+    seconds("1 Release", S::kEnvs, 0.3f, 0.01f, 5.0f).cc(CC::kAmpEnvRelease),
+    seconds("1 Duration", S::kEnvs, 1.0f, 0.01f, 20.0f),
+    ParamSpec{ "1 Hold", S::kEnvs, 0.0f, 0.0f, 99.0f, Fmt::kSustainPoint },
+    warp("1 X Warp", S::kEnvs),
+    warp("1 Y Warp", S::kEnvs),
 
-    choice("Env 2 Wave", S::kEnvs, kEnvWaves, 9).page(),
-    frame("Env 2 Frame", S::kEnvs),
-    choice("Env 2 Loop", S::kEnvs, kLoopNames),
-    choice("Env 2 Rate", S::kEnvs, kSyncLabels),
-    seconds("Env 2 Attack", S::kEnvs, 0.005f, 0.0f, 5.0f),
-    seconds("Env 2 Decay", S::kEnvs, 0.3f, 0.01f, 5.0f),
-    percent("Env 2 Sustain", S::kEnvs, 0.8f),
-    seconds("Env 2 Release", S::kEnvs, 0.3f, 0.01f, 5.0f),
-    seconds("Env 2 Duration", S::kEnvs, 1.0f, 0.01f, 20.0f),
-    ParamSpec{ "Env 2 Hold", S::kEnvs, 0.0f, 0.0f, 99.0f, Fmt::kSustainPoint },
-    warp("Env 2 Warp X", S::kEnvs),
-    warp("Env 2 Warp Y", S::kEnvs),
+    choice("2 Wave", S::kEnvs, kEnvWaves, 9).page(),
+    frame("2 Frame", S::kEnvs),
+    choice("2 Loop", S::kEnvs, kLoopNames),
+    choice("2 Sync (steps)", S::kEnvs, kSyncLabels),
+    seconds("2 Attack", S::kEnvs, 0.005f, 0.0f, 5.0f),
+    seconds("2 Decay", S::kEnvs, 0.3f, 0.01f, 5.0f),
+    percent("2 Sustain", S::kEnvs, 0.8f),
+    seconds("2 Release", S::kEnvs, 0.3f, 0.01f, 5.0f),
+    seconds("2 Duration", S::kEnvs, 1.0f, 0.01f, 20.0f),
+    ParamSpec{ "2 Hold", S::kEnvs, 0.0f, 0.0f, 99.0f, Fmt::kSustainPoint },
+    warp("2 X Warp", S::kEnvs),
+    warp("2 Y Warp", S::kEnvs),
 
-    choice("LFO 1 Wave", S::kLfos, kLfoWaves, 7),
-    frame("LFO 1 Frame", S::kLfos, 1),
-    choice("LFO 1 Rate", S::kLfos, kSpeeds, 10),
-    warp("LFO 1 Warp X", S::kLfos),
-    warp("LFO 1 Warp Y", S::kLfos),
-    choice("LFO 1 Polarity", S::kLfos, kPolarityNames, 1),
-    choice("LFO 1 Retrig", S::kLfos, kRetrigNames),
+    choice("1 Wave", S::kLfos, kLfoWaves, 7),
+    frame("1 Frame", S::kLfos, 1),
+    choice("1 Sync (steps)", S::kLfos, kSpeeds, 10),
+    warp("1 X Warp", S::kLfos),
+    warp("1 Y Warp", S::kLfos),
+    choice("1 Polarity", S::kLfos, kPolarityNames, 1),
+    choice("1 Retrig", S::kLfos, kRetrigNames),
 
-    choice("LFO 2 Wave", S::kLfos, kLfoWaves, 7).page(),
-    frame("LFO 2 Frame", S::kLfos, 1),
-    choice("LFO 2 Rate", S::kLfos, kSpeeds, 14),
-    warp("LFO 2 Warp X", S::kLfos),
-    warp("LFO 2 Warp Y", S::kLfos),
-    choice("LFO 2 Polarity", S::kLfos, kPolarityNames, 1),
-    choice("LFO 2 Retrig", S::kLfos, kRetrigNames),
+    choice("2 Wave", S::kLfos, kLfoWaves, 7).page(),
+    frame("2 Frame", S::kLfos, 1),
+    choice("2 Sync (steps)", S::kLfos, kSpeeds, 14),
+    warp("2 X Warp", S::kLfos),
+    warp("2 Y Warp", S::kLfos),
+    choice("2 Polarity", S::kLfos, kPolarityNames, 1),
+    choice("2 Retrig", S::kLfos, kRetrigNames),
 
 #define DEPTHS(dest, pageId, env2) \
-    percent("Env 1 > " dest, S::pageId, 0.0f, -1.0f, 1.0f), \
-    percent("Env 2 > " dest, S::pageId, env2, -1.0f, 1.0f), \
-    percent("LFO 1 > " dest, S::pageId, 0.0f, -1.0f, 1.0f), \
-    percent("LFO 2 > " dest, S::pageId, 0.0f, -1.0f, 1.0f)
-    DEPTHS("Pitch", kPitch, 0.0f),
-    DEPTHS("Harmonics", kHarm, 0.0f),
-    DEPTHS("Timbre", kTimbre, 0.3f),
-    DEPTHS("Morph", kMorph, 0.0f),
-    DEPTHS("Model", kModel, 0.0f),
-    DEPTHS("Level", kAmp, 0.0f),
-    DEPTHS("Trigger", kAmp, 0.0f),
+    percent("^1" dest "Env 1", S::pageId, 0.0f, -1.0f, 1.0f), \
+    percent("^2" dest "Env 2", S::pageId, env2, -1.0f, 1.0f), \
+    percent("~1" dest "Lfo 1", S::pageId, 0.0f, -1.0f, 1.0f), \
+    percent("~2" dest "Lfo 2", S::pageId, 0.0f, -1.0f, 1.0f)
+    DEPTHS(" ", kPitch, 0.0f),
+    DEPTHS(" ", kHarm, 0.0f),
+    DEPTHS(" ", kTimbre, 0.3f),
+    DEPTHS(" ", kMorph, 0.0f),
+    DEPTHS(" ", kModel, 0.0f),
+    DEPTHS("Level < ", kAmp, 0.0f),
+    DEPTHS("Trigger < ", kAmp, 0.0f),
 #undef DEPTHS
     ParamSpec{ "Hit Time", S::kEnvs, 0, 0, 101, Fmt::kHitTime }.page(),
 } };
@@ -364,8 +364,8 @@ inline constexpr std::array<ParamSpec, kNumParams> kRows = { {
 inline constexpr const std::array<ParamSpec, kNumParams>& kParams = table::kRows;
 
 constexpr const ParamSpec& spec(Id id) { return kParams[static_cast<int>(id)]; }
-static_assert(std::string_view(spec(Id::kVolume).name) == "Volume" && std::string_view(spec(Id::kEnv1Wave).name) == "Env 1 Wave" &&
-                std::string_view(spec(Id::kLfo2Retrig).name) == "LFO 2 Retrig",
+static_assert(std::string_view(spec(Id::kVolume).name) == "Volume" && std::string_view(spec(Id::kEnv1Wave).name) == "1 Wave" &&
+                std::string_view(spec(Id::kLfo2Retrig).name) == "2 Retrig",
               "kParams rows must be in Id order");
 
 // ---- What the firmware is told ------------------------------------------------------------
@@ -378,15 +378,15 @@ constexpr float hitSetting(int position) { return static_cast<float>(position - 
 inline std::string decayTime(float dt, float coefficient)
 {
     const float ms = 1000.0f * dt * std::log(0.1f) / std::log1p(-coefficient);
-    if (ms < 20) return fmt::format("{:.1f} ms", ms);
-    if (ms < 1500) return fmt::format("{:.0f} ms", ms);
+    if (ms < 20) return fmt::format("{:.1f}ms", ms);
+    if (ms < 1500) return fmt::format("{:.0f}ms", ms);
     if (ms > 99900) return ">99 s";
     return fmt::format("{:.1f} s", ms * 0.001f);
 }
 
 inline std::string hitTimeLabel(int position)
 {
-    if (position == 0) return "Follow Tail";
+    if (position == 0) return "Tail";
     const float dt = static_cast<float>(plaits::kBlockSize) / plaits::kSampleRate;
     return decayTime(dt, 400.0f * dt * stmlib::SemitonesToRatio(-96.0f * hitSetting(position)));
 }
@@ -506,7 +506,7 @@ class EditorValues
                 const int i = std::clamp(static_cast<int>(std::lround(v)), 0, static_cast<int>(s.labels.size()) - 1);
                 return s.labels[i];
             }
-            case Fmt::kFrame: return fmt::format("{} / 16", static_cast<int>(std::lround(v)) + 1);
+            case Fmt::kFrame: return fmt::format("{}/16", static_cast<int>(std::lround(v)) + 1);
             case Fmt::kSigned:
             {
                 const int i = static_cast<int>(std::lround(v));

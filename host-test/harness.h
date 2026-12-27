@@ -59,11 +59,36 @@ struct Plugin
     std::vector<int> flatSectionSizes;     // params per section
     std::vector<std::vector<int>> flatIds;
 
+    // Preset scripts and DSP tests use stable authoring keys. The LCD label
+    // alone is ambiguous (three different pages have a row named Hit).
+    static constexpr const char* patchKeys[] = {
+        "Model", "Harmonics", "Timbre", "Morph",
+        "Tune", "Fine", "Output", "Volume",
+        "Mode", "Tail", "Brightness", "Hit > Pitch",
+        "Hit > Timbre", "Hit > Morph", "Env 1 Wave", "Env 1 Frame",
+        "Env 1 Loop", "Env 1 Rate", "Env 1 Attack", "Env 1 Decay",
+        "Env 1 Sustain", "Env 1 Release", "Env 1 Duration", "Env 1 Hold",
+        "Env 1 Warp X", "Env 1 Warp Y", "Env 2 Wave", "Env 2 Frame",
+        "Env 2 Loop", "Env 2 Rate", "Env 2 Attack", "Env 2 Decay",
+        "Env 2 Sustain", "Env 2 Release", "Env 2 Duration", "Env 2 Hold",
+        "Env 2 Warp X", "Env 2 Warp Y", "LFO 1 Wave", "LFO 1 Frame",
+        "LFO 1 Rate", "LFO 1 Warp X", "LFO 1 Warp Y", "LFO 1 Polarity",
+        "LFO 1 Retrig", "LFO 2 Wave", "LFO 2 Frame", "LFO 2 Rate",
+        "LFO 2 Warp X", "LFO 2 Warp Y", "LFO 2 Polarity", "LFO 2 Retrig",
+        "Env 1 > Pitch", "Env 2 > Pitch", "LFO 1 > Pitch", "LFO 2 > Pitch",
+        "Env 1 > Harmonics", "Env 2 > Harmonics", "LFO 1 > Harmonics", "LFO 2 > Harmonics",
+        "Env 1 > Timbre", "Env 2 > Timbre", "LFO 1 > Timbre", "LFO 2 > Timbre",
+        "Env 1 > Morph", "Env 2 > Morph", "LFO 1 > Morph", "LFO 2 > Morph",
+        "Env 1 > Model", "Env 2 > Model", "LFO 1 > Model", "LFO 2 > Model",
+        "Env 1 > Level", "Env 2 > Level", "LFO 1 > Level", "LFO 2 > Level",
+        "Env 1 > Trigger", "Env 2 > Trigger", "LFO 1 > Trigger", "LFO 2 > Trigger",
+        "Hit Time",
+    };
     int id(const std::string& name) const
     {
-        for (const auto& [k, v] : params)
+        for (const auto& [k, param] : params)
         {
-            if (v.name == name) return k;
+            if (name == patchKeys[k]) return k;
         }
         return -1;
     }
@@ -97,6 +122,7 @@ inline void setParam(void*, int id, bool has, float v, int)
 }
 inline void metaSetParam(void*, int id, const PsynParamDesc* d)
 {
+    CHECK(id >= 0 && size_t(id) < std::size(Plugin::patchKeys), "missing patch key: %d", id);
     g_plugin.params[id] = { d->display_name ? d->display_name : "?", d->default_value, d->min_value, d->max_value,
                             d->is_enum != 0 };
 }

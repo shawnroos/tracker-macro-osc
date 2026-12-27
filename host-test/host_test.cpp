@@ -70,11 +70,11 @@ void testMetadata(const Plugin& plugin)
 
     // Values as the Tracker displays them.
     const std::pair<std::pair<const char*, float>, const char*> shown[] = {
-        { { "Model", 7 }, "Speech" }, { { "Env 1 Wave", kAd }, "AD" }, { { "LFO 1 Wave", kPulses }, "WT Pulses" },
-        { { "Env 1 Wave", 3 }, "Sine" }, { { "Env 2 Wave", 12 }, "WT Pulses" }, { { "Env 2 Loop", 1 }, "On" },
-        { { "LFO 1 Frame", 15 }, "16 / 16" }, { { "LFO 2 Wave", 5 }, "Sample & Hold" },
-        { { "LFO 1 Rate", 0 }, "512 steps" }, { { "Env 1 Rate", 33 }, "(1/64 step)" },
-        { { "LFO 1 Wave", kUser }, "User 001-016" }, { { "LFO 1 Rate", 10 }, "16 steps" },  { { "LFO 2 Warp X", 3 }, "+3" },
+        { { "Model", 7 }, "Speech" }, { { "Env 1 Wave", kAd }, "AD" }, { { "LFO 1 Wave", kPulses }, "Pulses" },
+        { { "Env 1 Wave", 3 }, "Sine" }, { { "Env 2 Wave", 12 }, "Pulses" }, { { "Env 2 Loop", 1 }, "On" },
+        { { "LFO 1 Frame", 15 }, "16/16" }, { { "LFO 2 Wave", 5 }, "S&H" },
+        { { "LFO 1 Rate", 0 }, "512" }, { { "Env 1 Rate", 33 }, "(1/64)" },
+        { { "LFO 1 Wave", kUser }, "U001-016" }, { { "LFO 1 Rate", 10 }, "16" },  { { "LFO 2 Warp X", 3 }, "+3" },
         { { "Env 2 Warp Y", -2 }, "-2" },   { { "Env 2 Hold", 0 }, "Off" }, { { "Env 2 Hold", 40 }, "40%" },
         { { "LFO 1 Polarity", 1 }, "Bi" },
     };
@@ -88,7 +88,7 @@ void testMetadata(const Plugin& plugin)
     // tiles M1-M7. It picks each tile's icon and label from keywords in the section name.
     const auto& sections = plugin.flatSections;
     const std::vector<std::string> wantOrder = { "Model", "Harmonics", "Timbre", "Morph", "Pitch",
-                                                   "Amplifier", "ENVs", "Low frequency", "Voice" };
+                                                   "Amplifier", "Env 1 / Env 2", "Lfo 1 / Lfo 2", "Voice" };
     CHECK(sections == wantOrder, "wrong section order or missing Voice tile");
     CHECK(sections.size() + 7 == 16, "the patch grid must fit all seven macro tiles");
     // The firmware adds Voice Sleep to these two controls.
@@ -110,12 +110,12 @@ void testMetadata(const Plugin& plugin)
         CHECK(ids.size() == (index == 6 ? 25 : 14), "wrong %s control count", group);
         for (size_t i = 0; i < (index == 6 ? 24 : 14); ++i)
         {
-            const auto prefix = std::string(group) + (i < ids.size()/2 ? " 1 " : " 2 ");
+            const auto prefix = i < ids.size()/2 ? "1 " : "2 ";
             CHECK(plugin.params.at(ids[i]).name.starts_with(prefix), "interleaved %s controls", group);
         }
     }
     CHECK(plugin.flatIds[6].back() == plugin.id("Hit Time"), "missing ENVs Hit Time");
-    CHECK(plugin.flatIds[2].size() == 6 && plugin.params.at(plugin.flatIds[2].at(2)).name == "Env 1 > Timbre",
+    CHECK(plugin.flatIds[2].size() == 6 && plugin.params.at(plugin.flatIds[2].at(2)).name == "^1 Env 1",
           "Timbre must contain its base value, internal envelope and four amounts");
 }
 
@@ -135,19 +135,19 @@ void testEditorValues(const Plugin& plugin)
         CHECK(!result.empty() && result.size() < 24, "invalid CE value for %s: %s", name.c_str(), result.c_str());
         return result;
     };
-    CHECK(show({}, "Mode", 0) == "Follow Env 1" && show({}, "Mode", 1) == "Pluck" &&
+    CHECK(show({}, "Mode", 0) == "Env 1" && show({}, "Mode", 1) == "Pluck" &&
           show({{"LFO 2 > Level", -.25f}}, "Mode", 1) == "Pluck via Level", "wrong Pluck response");
     CHECK(show({}, "Hit > Timbre", 0) == "Off" && show({}, "Hit > Pitch", .4f) == "+40%" &&
           show({}, "Hit > Morph", -.4f) == "-40%", "wrong signed Hit amount");
-    CHECK(show({}, "Hit Time", 0) == "(Follow Tail)", "unused Hit Time should be marked");
+    CHECK(show({}, "Hit Time", 0) == "(Tail)", "unused Hit Time should be marked");
     const Overrides hit = {{"Hit > Pitch", .3f}};
-    CHECK(show(hit, "Hit Time", 0) == "Follow Tail", "linked Hit Time missing");
+    CHECK(show(hit, "Hit Time", 0) == "Tail", "linked Hit Time missing");
     float previous = 0;
     for (int i = 1; i <= 101; ++i)
     {
         auto label = show(hit, "Hit Time", i);
         const float ms = std::atof(label.c_str());
-        CHECK(label.ends_with(" ms") && ms > previous, "Hit Time not increasing at %d (%s)", i, label.c_str());
+        CHECK(label.ends_with("ms") && ms > previous, "Hit Time not increasing at %d (%s)", i, label.c_str());
         previous = ms;
     }
     CHECK(previous >= 1470 && previous <= 1480, "longest Hit is %.1f ms", previous);
@@ -162,25 +162,25 @@ void testEditorValues(const Plugin& plugin)
     }
     const Overrides chip = {{"Model", 23}, {"Hit > Timbre", .7f}};
     CHECK(show(chip, "Hit > Timbre", .7f).ends_with("+Bass") && show(chip, "Hit > Timbre", -.7f).ends_with("Lead") &&
-          show(chip, "Hit > Timbre", 0) == "Sustain" && show(chip, "Hit Time", 0) == "(Follow Tail)",
+          show(chip, "Hit > Timbre", 0) == "Sustain" && show(chip, "Hit Time", 0) == "(Tail)",
           "Chiptune note length is not a Hit sweep");
     CHECK(show(with(chip, hit), "Tail", .4f).starts_with("Hit only") &&
           show(with(chip, {{"Hit > Pitch", .3f}, {"Hit Time", 50}}), "Tail", .4f).starts_with("("),
           "Chiptune should only use Tail for linked Hit");
     const Overrides boundary = {{"Model", 7}, {"Harmonics", 1.0f / 3}, {"Hit > Pitch", .5f}};
-    CHECK(show(boundary, "Hit > Pitch", .5f) == "(+50%)" && show(boundary, "Hit Time", 0) == "(Follow Tail)",
+    CHECK(show(boundary, "Hit > Pitch", .5f) == "(+50%)" && show(boundary, "Hit Time", 0) == "(Tail)",
           "Speech boundary incorrectly advertises a sweep");
     const Overrides speech = {{"Model", 7}, {"Harmonics", .5f}, {"Hit > Morph", .4f}};
     CHECK(show(speech, "Hit > Pitch", .5f) == "Inflection +50%" && show(speech, "Hit > Morph", -.5f) == "Speed -50%" &&
-          show(speech, "Hit Time", 0) == "(Follow Tail)" &&
-          show(with(speech, {{"Hit > Timbre", .1f}}), "Hit Time", 0) == "Follow Tail" &&
+          show(speech, "Hit Time", 0) == "(Tail)" &&
+          show(with(speech, {{"Hit > Timbre", .1f}}), "Hit Time", 0) == "Tail" &&
           show(with(speech, {{"Harmonics", .1f}}), "Hit > Pitch", .5f) == "+50%", "wrong Speech Hit controls");
 
     for (const std::string n : {"1", "2"})
     {
         const std::string e = "Env " + n + " ", l = "LFO " + n + " ";
-        CHECK(show({{l + "Wave", 5}}, l + "Frame", 7) == "(8 / 16)" &&
-              show({{l + "Wave", 6}}, l + "Frame", 7) == "8 / 16", "LFO Frame applicability");
+        CHECK(show({{l + "Wave", 5}}, l + "Frame", 7) == "(8/16)" &&
+              show({{l + "Wave", 6}}, l + "Frame", 7) == "8/16", "LFO Frame applicability");
         const Overrides ad = {{e + "Wave", kAd}}, ar = {{e + "Wave", kAr}};
         const Overrides once = {{e + "Wave", 3}, {e + "Rate", 1}};
         const Overrides sync = with(once, {{e + "Loop", 1}, {e + "Wave", 9}});
@@ -204,7 +204,7 @@ void testHit(const Plugin& plugin)
         return play(plugin, with(base, {{"Hit > Timbre", depth}, {"Hit Time", time}}), .75f);
     };
     const auto linked = render(.7f, 0), fast = render(.7f, 21);
-    CHECK(linked.L == render(.7f, 76).L, "Follow Tail should match the same independent setting");
+    CHECK(linked.L == render(.7f, 76).L, "Tail should match the same independent setting");
     CHECK(relDiff(fast.L, linked.L, 0, linked.L.size()) > .05, "independent Hit Time did not change sweep");
     CHECK(render(0, 0).L == render(0, 21).L, "Hit Time changed the amp at zero depth");
 }

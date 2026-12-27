@@ -2,56 +2,59 @@
 
 [Back to TRASH](../README.md)
 
-Start with **Saw Pad**. Open **Timbre** and change **Env 2 > Timbre** from +10% to +50%.
-To repeat the sweep, open **ENVs**, scroll to **Env 2 Loop**, select **On**, then set
-**Env 2 Rate** to **8 steps**. Hold a note. At 120 BPM the sweep repeats once a second.
+Start with **Saw Pad**. Open **Timb** and change **^2 Env 2** from +10% to +50%.
+To repeat the sweep, open **Env**, scroll to **2 Loop**, select **On**, then set
+**2 Sync (steps)** to **8**. Hold a note. At 120 BPM the sweep repeats once a second.
 
 ## Patch editor
 
 | First tile | Second | Third | Fourth |
 |---|---|---|---|
-| Model | Harm | Timbre | Morph |
-| Pitch | Amp | ENVs | LFOs |
+| Model | Harm | Timb | Morph |
+| Pitch | Amp | Env | Lfo |
 | Voice | M1 | M2 | M3 |
 | M4 | M5 | M6 | M7 |
 
-Choose what you want to change, then set an amount for **Env 1**, **Env 2**, **LFO 1** or
-**LFO 2**. Zero disconnects the source. Negative amounts reverse its effect. Each source
+In the macro list, `^` marks an envelope and `~` marks an Lfo. The number identifies the source.
+For example, **Timb ^2 Env 2** is the Env 2 depth on Timbre. **Timb Hit** is the Hit amount on the same page.
+
+Choose what you want to change, then set an amount for **Env 1**, **Env 2**, **Lfo 1** or
+**Lfo 2**. Zero disconnects the source. Negative amounts reverse its effect. Each source
 can reach all seven destinations at once. A new patch starts with Env 2 moving Timbre by +30%.
 
-* **Model** selects the oscillator. Modulation takes effect at the next strike.
-* **Harm**, **Timbre** and **Morph** set its three main controls.
+* **Model → Type** selects the oscillator. Modulation takes effect at the next strike.
+* **Harm**, **Timb** and **Morph → Amount** set its three main controls.
 * **Pitch** sets Tune and Fine. Full modulation depth is 24 semitones in either direction.
 * **Amp** sets the low-pass gate, **Level** and **Trigger**. The sequencer starts the note.
-  A rising signal at Trigger strikes the voice again. Try **Dungeon Run** with LFO 1 > Trigger at zero, then restore it to hear the arpeggio.
+  A rising signal at Trigger strikes the voice again. Try **Dungeon Run** with ~1Trigger < Lfo 1 at zero, then restore it to hear the arpeggio.
 * **Voice** sets Output (Main, Aux, Mix or Main left/Aux right), Volume and Voice Sleep.
 
 ## Hit
 
 Use **Hit** for a quick change at the start of each note. A Trigger also restarts it.
-Turn **Hit > Pitch**, **Hit > Timbre** or **Hit > Morph** up to start above the base value,
+Turn **Pitch → Hit**, **Timb → Hit** or **Morph → Hit** up to start above the base value,
 or down to start below it. The sound returns to the base value as Hit fades.
 
-**ENVs → Hit Time** is the last control after Env 2. **Follow Tail** links Hit to the
+**Env → Hit Time** is the last control after Env 2. **Tail** links Hit to the
 **Amp → Tail** knob. Choose a time in milliseconds to set the sweep separately. The time
 is how long the sweep takes to fall to 10% of its initial depth. Pitch takes half that time.
 
-Try **Wavefold Pluck**. Set **Tail** to 68% and **Hit > Timbre** to +60%. Switch **Hit Time**
-from **Follow Tail** to about 25 ms. The tone settles quickly while the note rings on.
+Try **Wavefold Pluck**. Set **Tail** to 68% and **Timb → Hit** to +60%. Switch **Hit Time**
+from **Tail** to about 25 ms. The tone settles quickly while the note rings on.
 
 Two models use these controls differently:
 
-* **Chiptune:** **Hit > Timbre** sets the length of each arpeggio note. The centre sustains.
+* **Chiptune:** **Timb → Hit** sets the length of each arpeggio note. The centre sustains.
   Turn either way for shorter notes. On the positive side (**+Bass**), the bass fades too.
   On the negative side (**Lead**), only the lead fades. Below +5%, some bass sustains.
   In Pluck mode, TRASH fades out these sustained notes after key-up and any pending strikes.
   Hit Time still sets pitch and morph sweeps.
-* **Speech:** above one third of the Harmonics range, **Hit > Pitch** controls **Inflection**
-  and **Hit > Morph** controls **Speed**. **Hit > Timbre** still follows Hit Time.
+* **Speech:** above one third of the Harmonics range, **Pitch → Hit** controls **Inflection**
+  and **Morph → Hit** controls **Speed**. **Timb → Hit** still follows Hit Time.
 
 ## Envelopes and LFOs
 
-**ENVs** lists Env 1, Env 2 and Hit Time. **LFOs** lists LFO 1 then LFO 2.
+**Env** lists Env 1, Env 2 and Hit Time. **Lfo** lists Lfo 1 then Lfo 2.
 **Parentheses** mark a stored setting that the current patch doesn't use. For example,
 choose Sine and the Frame value appears in parentheses. Switch back to a wavetable
 and the same frame works again. You can edit the value in either case.
@@ -68,9 +71,9 @@ Both envelopes offer **ADSR**, **AD** and **AR** as well as every LFO wave.
 | ADSR | Attack, decay to Sustain, hold, release | Attack, decay to Sustain, release and repeat without holding |
 | AD | One attack and decay, even on a short note | Repeat attack and decay. Release on note-off |
 | AR | Attack, hold at full level, release | Alternate attack and release |
-| Classic or WT | Play once over Duration. Optional Hold pauses at 1–99% until note-off | Repeat over Duration (Rate = Free) or at a synced Rate. Ignore Hold |
+| Classic or WT | Play once over Duration. Optional Hold pauses at 1–99% until note-off | Repeat over Duration (Sync = Free) or at the selected step division. Ignore Hold |
 
-Stage envelopes use their own times, not Rate. In Follow Env 1 mode, Env 1 also controls amplitude.
+Stage envelopes use their own times, not Sync. In Env 1 mode, Env 1 also controls amplitude.
 On a one-shot wave the amp fades at note-off or at the end of the wave, whichever comes first.
 Env 2 can hold its final value as a modulation source. A looping wave stops on note-off.
 
@@ -83,12 +86,12 @@ Env 2 can hold its final value as a modulation source. A looping wave stops on n
   CE-compatible WAVs load once from `/System/Envelopes/` when the plugin builds its metadata.
   Empty slots use generated shapes. `make parity` checks the generated bank against CE.
 
-**Warp X** changes timing within a wave. **Warp Y** bends its level curve; −7 inverts it.
+**X Warp** changes timing within a wave. **Y Warp** bends its level curve; −7 inverts it.
 LFO **Polarity** selects unipolar (0 to 1) or bipolar (−1 to 1). **Retrig** = Note restarts
 the LFO per note. Free continues between notes but pauses when the voice sleeps.
 The plugin receives tempo, not song position.
 
-**Rate** has 33 synced lengths, from 512 steps to 1/64 step. One step lasts 15 / BPM seconds.
+**Sync (steps)** has 33 synced lengths, from 512 steps to 1/64 step. One step lasts 15 / BPM seconds.
 At 120 BPM, 192, 256, 384 and 512 steps last 24, 32, 48 and 64 seconds respectively.
 
 ### Patches to try
@@ -101,7 +104,7 @@ At 120 BPM, 192, 256, 384 and 512 steps last 24, 32, 48 and 64 seconds respectiv
 
 ## Amp
 
-* **Follow Env 1** (default): Env 1 opens the low-pass gate. **Level** modulation adds to
+* **Env 1** (default): Env 1 opens the low-pass gate. **Level** modulation adds to
   Env 1. **Env 1 Release** controls the final fade, even for one-shot shapes.
 * **Pluck**: the gate opens once per strike and closes on its own. Hold the key or tap it
   for the same decay. If you set any **Level** amount, the display reads **Pluck via Level**.
@@ -122,7 +125,7 @@ stay available because the next strike can switch oscillators.
 
 ## Macros
 
-A new patch starts with these macros: Harmonics, Timbre, Morph, Tail, Brightness, Hit > Timbre. Velocity
+A new patch starts with Harmonics, Timbre, Morph, Tail, Bright and Hit Tone. Bright controls Brightness. Hit Tone controls Timb → Hit. Saved patches keep their own macro names. Velocity
 scales Volume. Shift + Init Patch randomizes the patch.
 
 Each model folder has six Core presets and ten Showcase presets. On Showcase patches,

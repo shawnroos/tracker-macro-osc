@@ -22,7 +22,7 @@ static int dumpParams(const Plugin& plugin, const char* path)
     if (!f) return 1;
     for (const auto& [id, p] : plugin.params)
     {
-        std::fprintf(f, "%d\t%s\t%g\t%g\t%g\t%d\n", id, p.name.c_str(), p.def, p.min, p.max, p.isEnum ? 1 : 0);
+        std::fprintf(f, "%d\t%s\t%g\t%g\t%g\t%d\n", id, Plugin::patchKeys[id], p.def, p.min, p.max, p.isEnum ? 1 : 0);
     }
     std::fclose(f);
     std::printf("dumped %zu params to %s\n", plugin.params.size(), path);
